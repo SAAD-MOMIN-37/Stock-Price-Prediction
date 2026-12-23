@@ -1,0 +1,9 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": { "config": "", "css": "src/styles.css", "baseColor": "neutral", "cssVariables": true },
+  "aliases": { "components": "src/components", "ui": "src/components/bits", "lib": "src/lib", "utils": "src/lib/utils", "hooks": "src/hooks" },
+  "registries": { "@react-bits": "https://reactbits.dev/r/{name}.json" }
+}
