@@ -1,8 +1,12 @@
-# Close/Forecast (web)
+# TrendLens web app
 
-Static React site. `public/data/` holds one JSON file per company with its last 180 closes and a 60-day forecast, generated once from `backend/models` with the same recursive loop as `backend/app/service.py`. No server or keys are needed.
+React + Vite site deployed to Cloudflare Pages. It reads the JSON in `public/data` (written by
+`backend/scripts/export_static.py`), so it needs no server.
 
 ```bash
-npm install && npm run build
-npx wrangler pages deploy dist --project-name saad-stock-forecast
+npm ci
+npm run dev      # http://localhost:3004
+npm run build    # output in dist/
 ```
+
+See the [main README](../README.md) and [docs](../docs) for how the model and data are made.

@@ -12,7 +12,7 @@ HISTORY_DAYS = 500  # most closing prices returned with a forecast
 
 
 def _origins() -> list[str]:
-    raw = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    raw = os.getenv("ALLOWED_ORIGINS", "http://localhost:3004,http://127.0.0.1:3004")
     return [o.strip() for o in raw.split(",") if o.strip()]
 
 

@@ -1,0 +1,22 @@
+# Secret scanning for this repo: gitleaks' default rules plus one for short keys
+# (such as 8-character OMDb keys) that the defaults miss.
+title = "project gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "assigned-api-key"
+description = "A key, token, secret or password assigned or passed as a default value in code"
+regex = '''(?i)(?:api[_-]?key|apikey|access[_-]?key|secret|token|passwd|password)["']?\s*(?:=|:|,|\?=|:=)\s*["']([A-Za-z0-9_\-+/=]{8,})["']'''
+secretGroup = 1
+keywords = ["key", "secret", "token", "passw"]
+
+  [[rules.allowlists]]
+  description = "Obvious placeholders"
+  regexTarget = "secret"
+  regexes = ['''(?i)^(?:your|change|example|placeholder|dummy|test|sample|xxx|\*+)''', '''(?i)(?:here|_key|_token|_secret)$''']
+
+[allowlist]
+description = "Third-party and generated files"
+paths = ['''(^|/)node_modules/''', '''(^|/)\.venv/''', '''(^|/)venv/''', '''(^|/)dist/''', '''(^|/)frontend/public/data/''', '''package-lock\.json$''']

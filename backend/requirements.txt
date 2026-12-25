@@ -1,7 +1,6 @@
 fastapi>=0.115,<1
 uvicorn[standard]>=0.30
-scikit-learn==1.6.1
-pandas==2.1.4
-numpy==1.26.4
-tensorflow==2.20.0
-keras==3.11.3
+pydantic>=2.7,<3
+numpy>=1.26,<3
+pandas>=2.1
+onnxruntime>=1.20

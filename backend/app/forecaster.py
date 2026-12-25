@@ -1,20 +1,17 @@
-"""GRU + LSTM forecaster: loads the model and every company's data once, then answers from memory."""
+"""TrendLens forecaster: loads the ONNX model and every company's prices once, then answers from memory."""
 
 from __future__ import annotations
 
-import os
-import pickle
+import json
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+import numpy as np
+import onnxruntime as ort
+import pandas as pd
 
-import keras  # noqa: E402
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-
-from .config import MAX_DAYS  # noqa: E402
+from .features import HORIZON, LOOKBACK, calibrate, decode, load_closes, log_returns, make_inputs, market_returns, split_adjust
 
 
 @dataclass(frozen=True)
@@ -23,56 +20,67 @@ class Company:
     name: str
     sector: str
     dates: np.ndarray   # ISO date strings, oldest first
-    closes: np.ndarray  # closing prices, same order
+    closes: np.ndarray  # split-adjusted closing prices, same order
+
+
+@dataclass(frozen=True)
+class Range:
+    low: np.ndarray   # 10th percentile price for each of the next HORIZON trading days
+    mid: np.ndarray   # middle (median) price
+    high: np.ndarray  # 90th percentile price
 
 
 class Forecaster:
     def __init__(self, models_dir: Path):
-        self.model = keras.models.load_model(str(models_dir / "stock_model.h5"), compile=False)
-        with (models_dir / "company_scalers.pkl").open("rb") as fh:
-            self.scalers = pickle.load(fh)
-        with (models_dir / "n_steps.pkl").open("rb") as fh:
-            self.n_steps = int(pickle.load(fh))
+        opts = ort.SessionOptions()
+        opts.log_severity_level = 3
+        self.session = ort.InferenceSession(str(models_dir / "trendlens.onnx"), opts, providers=["CPUExecutionProvider"])
+        cal = json.loads((models_dir / "calibration.json").read_text())
+        self.shrink, self.widen = float(cal["shrink"]), np.array(cal["widen"], dtype=float)
+        self.report = json.loads((models_dir / "report.json").read_text())
+        self.backtest = json.loads((models_dir / "backtest.json").read_text())
+
+        wide = load_closes(models_dir / "prices.csv")
         info = pd.read_csv(models_dir / "securities.csv").set_index("Ticker symbol")
-        prices = pd.read_csv(models_dir / "prices.csv", usecols=["date", "symbol", "close"])
-        prices["date"] = prices["date"].astype(str).str[:10]
+        dates = np.array(wide.index)
+        closes = wide.to_numpy(dtype=float).copy()
+        for j in range(closes.shape[1]):
+            closes[:, j], _ = split_adjust(closes[:, j])
+        self._ret = log_returns(closes)
+        self._mkt = market_returns(self._ret)
+        self._col = {s: j for j, s in enumerate(wide.columns)}
+
         self.companies: dict[str, Company] = {}
-        for symbol, rows in prices[prices.symbol.isin(self.scalers)].groupby("symbol"):
-            rows = rows.sort_values("date")
-            known = symbol in info.index
-            self.companies[symbol] = Company(
-                symbol=symbol,
-                name=str(info.at[symbol, "Security"]) if known else symbol,
-                sector=str(info.at[symbol, "GICS Sector"]) if known else "",
-                dates=rows["date"].to_numpy(),
-                closes=rows["close"].to_numpy(dtype=float),
+        for s, j in self._col.items():
+            ok = np.isfinite(closes[:, j])
+            if ok.sum() <= LOOKBACK or not ok[-1]:
+                continue
+            known = s in info.index
+            self.companies[s] = Company(
+                symbol=s,
+                name=str(info.at[s, "Security"]) if known else s,
+                sector=str(info.at[s, "GICS Sector"]) if known else "",
+                dates=dates[ok],
+                closes=closes[ok, j],
             )
-        self._forecast = lru_cache(maxsize=1024)(self._run)
+        self._one = lru_cache(maxsize=1024)(lambda s: self.forecast_many([s])[s])
 
-    def forecast(self, symbol: str) -> np.ndarray:
-        """The full MAX_DAYS forecast. Shorter horizons are prefixes of it, because each day feeds the next."""
-        return self._forecast(symbol)
+    def forecast(self, symbol: str) -> Range:
+        """The full HORIZON-day range. Shorter horizons are prefixes of it."""
+        return self._one(symbol)
 
-    def forecast_many(self, symbols: list[str]) -> dict[str, np.ndarray]:
-        """Batched version used by the static export: one model call per day for every company."""
-        windows = np.stack([self._window(s) for s in symbols])
-        out = self._roll(windows)
-        return {s: self.scalers[s].inverse_transform(out[k].reshape(-1, 1))[:, 0] for k, s in enumerate(symbols)}
+    def forecast_many(self, symbols: list[str]) -> dict[str, Range]:
+        """One model call for every company: used by the static export."""
+        cols = np.array([self._col[s] for s in symbols])
+        stock = self._ret[-LOOKBACK:, cols].T
+        market = np.repeat(self._mkt[-LOOKBACK:][None, :], len(cols), axis=0)
+        seq, scal, sigma = make_inputs(np.nan_to_num(stock), market)
+        q = self.session.run(["q"], {"seq": seq, "scal": scal})[0]
+        q = calibrate(q, self.shrink, self.widen)
+        last = np.array([self.companies[s].closes[-1] for s in symbols])
+        prices = decode(q, sigma, last)
+        return {s: Range(prices[k, 0], prices[k, 1], prices[k, 2]) for k, s in enumerate(symbols)}
 
-    def _window(self, symbol: str) -> np.ndarray:
-        closes = self.companies[symbol].closes.reshape(-1, 1)
-        return self.scalers[symbol].transform(closes)[-self.n_steps:].reshape(1, self.n_steps)
-
-    def _roll(self, windows: np.ndarray) -> np.ndarray:
-        cur = windows.astype("float32").copy()  # (batch, 1, n_steps), the shape the model was trained on
-        preds = np.empty((cur.shape[0], MAX_DAYS), dtype="float32")
-        for day in range(MAX_DAYS):
-            p = np.asarray(self.model(cur, training=False))[:, 0]
-            preds[:, day] = p
-            cur = np.roll(cur, -1, axis=2)
-            cur[:, 0, -1] = p
-        return preds
-
-    def _run(self, symbol: str) -> np.ndarray:
-        scaled = self._roll(self._window(symbol)[None, ...])[0]
-        return self.scalers[symbol].inverse_transform(scaled.reshape(-1, 1))[:, 0]
+    @property
+    def horizon(self) -> int:
+        return HORIZON

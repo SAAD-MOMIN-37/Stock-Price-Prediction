@@ -1,6 +1,6 @@
 {
-  "name": "stock-price-prediction",
-  "version": "2.0.0",
+  "name": "trendlens",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {

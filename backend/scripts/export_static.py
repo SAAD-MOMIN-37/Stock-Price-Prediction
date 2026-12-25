@@ -17,22 +17,39 @@ from app.forecaster import Forecaster  # noqa: E402
 HISTORY = 180
 
 
+def r(xs) -> list[float]:
+    return [round(float(x), 2) for x in xs]
+
+
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("*.json"):
+        old.unlink()
     fc = Forecaster(settings.models_dir)
     symbols = sorted(fc.companies)
-    paths = fc.forecast_many(symbols)
+    ranges = fc.forecast_many(symbols)
+    bt = fc.backtest
     index = []
     for s in symbols:
-        c, path = fc.companies[s], paths[s]
-        (out / f"{s}.json").write_text(json.dumps({
+        c, rg = fc.companies[s], ranges[s]
+        doc = {
             "s": s, "n": c.name, "sector": c.sector,
             "dates": [str(d) for d in c.dates[-HISTORY:]],
-            "hist": [round(float(x), 2) for x in c.closes[-HISTORY:]],
-            "pred": [round(float(x), 2) for x in path],
-        }, separators=(",", ":")))
-        index.append({"s": s, "n": c.name, "sector": c.sector, "last": round(float(c.closes[-1]), 2), "p30": round(float(path[29]), 2), "end": str(c.dates[-1])})
+            "hist": r(c.closes[-HISTORY:]),
+            "mid": r(rg.mid), "low": r(rg.low), "high": r(rg.high),
+        }
+        b = bt["companies"].get(s)
+        if b:
+            doc["bt"] = {"origin": bt["origin"], "last": b["last"], "mid": b["mid"], "low": b["low"], "high": b["high"], "actual": b["actual"]}
+        (out / f"{s}.json").write_text(json.dumps(doc, separators=(",", ":")))
+        last = float(c.closes[-1])
+        index.append({"s": s, "n": c.name, "sector": c.sector, "last": round(last, 2), "end": str(c.dates[-1]),
+                      "m30": round(float(rg.mid[29]), 2), "l30": round(float(rg.low[29]), 2), "h30": round(float(rg.high[29]), 2)})
     (out / "index.json").write_text(json.dumps(index, separators=(",", ":")))
+    rep = {k: fc.report[k] for k in ("forecasts", "companies", "origins", "model_error", "no_change_error", "inside_range", "range_width", "range_score", "simple_rule", "by_horizon", "data_end")}
+    rep["backtest_origin"] = bt["origin"]
+    rep["backtest_dates"] = bt["dates"]
+    (out / "report.json").write_text(json.dumps(rep, separators=(",", ":")))
     print(f"Wrote {len(index)} companies to {out}")
 
 

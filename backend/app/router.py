@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import numpy as np
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from .config import HISTORY_DAYS, MAX_DAYS
-from .forecaster import Forecaster
-from .schemas import CompanySummary, Forecast
+from .forecaster import Company, Forecaster
+from .schemas import Backtest, CompanySummary, Forecast, Report
 
 router = APIRouter(prefix="/api/stock", tags=["Stock forecast"])
 
@@ -15,7 +16,18 @@ def _fc(request: Request) -> Forecaster:
     return request.app.state.forecaster
 
 
-def _summary(c) -> dict:
+def _company(fc: Forecaster, symbol: str) -> Company:
+    c = fc.companies.get(symbol.strip().upper())
+    if c is None:
+        raise HTTPException(status_code=404, detail=f"No data for '{symbol}'. Use /api/stock/search to find a listed ticker.")
+    return c
+
+
+def _r(xs) -> list[float]:
+    return [round(float(x), 2) for x in xs]
+
+
+def _summary(c: Company) -> dict:
     return {"symbol": c.symbol, "name": c.name, "sector": c.sector, "last_close": round(float(c.closes[-1]), 2), "last_date": str(c.dates[-1])}
 
 
@@ -40,19 +52,40 @@ def predict(
     history: int = Query(120, ge=1, le=HISTORY_DAYS),
 ) -> dict:
     fc = _fc(request)
-    c = fc.companies.get(symbol.strip().upper())
-    if c is None:
-        raise HTTPException(status_code=404, detail=f"No model data for '{symbol}'. Use /api/stock/search to find a listed ticker.")
-    path = fc.forecast(c.symbol)[:days]
-    last = float(c.closes[-1])
-    end = float(path[-1])
+    c = _company(fc, symbol)
+    r = fc.forecast(c.symbol)
+    last, end = float(c.closes[-1]), float(r.mid[days - 1])
     return {
         **_summary(c),
         "days": days,
         "predicted_close": round(end, 2),
+        "low": round(float(r.low[days - 1]), 2),
+        "high": round(float(r.high[days - 1]), 2),
         "change": round(end - last, 2),
         "change_pct": round((end / last - 1) * 100, 2),
         "history_dates": [str(d) for d in c.dates[-history:]],
-        "history": [round(float(x), 2) for x in c.closes[-history:]],
-        "forecast": [round(float(x), 2) for x in path],
+        "history": _r(c.closes[-history:]),
+        "forecast": _r(r.mid[:days]),
+        "forecast_low": _r(r.low[:days]),
+        "forecast_high": _r(r.high[:days]),
     }
+
+
+@router.get("/backtest", response_model=Backtest)
+def backtest(request: Request, symbol: str = Query(..., min_length=1, max_length=10)) -> dict:
+    """What a model that had not seen the last 60 trading days forecast, next to what really happened."""
+    fc = _fc(request)
+    c = _company(fc, symbol)
+    b = fc.backtest["companies"].get(c.symbol)
+    if b is None:
+        raise HTTPException(status_code=404, detail=f"'{c.symbol}' does not have enough history for a look-back test.")
+    actual, low, high = np.array(b["actual"]), np.array(b["low"]), np.array(b["high"])
+    return {"symbol": c.symbol, "origin": fc.backtest["origin"], "dates": fc.backtest["dates"], "last_close": b["last"],
+            "low": b["low"], "mid": b["mid"], "high": b["high"], "actual": b["actual"],
+            "inside_range": round(float(((actual >= low) & (actual <= high)).mean()), 3)}
+
+
+@router.get("/report", response_model=Report)
+def report(request: Request) -> dict:
+    """How the model did on the held-out months (July to December 2016), against the 'no change' baseline."""
+    return _fc(request).report
