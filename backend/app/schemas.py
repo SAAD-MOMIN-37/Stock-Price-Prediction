@@ -75,3 +75,79 @@ class Report(BaseModel):
     simple_rule: SimpleRule = Field(..., description="Today's price plus or minus 1.28 x recent volatility x sqrt(days), calibrated the same way")
     by_horizon: dict[str, HorizonResult]
     data_end: str
+
+
+class ScreenerRow(BaseModel):
+    symbol: str
+    name: str
+    sector: str
+    industry: str
+    last_close: float
+    last_date: str
+    r1w: float | None = Field(None, description="Return over 5 trading days")
+    r1m: float | None
+    r3m: float | None
+    r1y: float | None
+    volatility: float | None = Field(None, description="Annualised volatility of daily returns over the last year")
+    avg_volume: float | None = Field(None, description="Average shares traded per day, last 21 days")
+    off_high: float = Field(..., description="Distance below the 52-week high, as a share (0 = at the high)")
+    rsi: float | None
+    above_sma50: bool
+    above_sma200: bool
+    low30: float
+    mid30: float
+    high30: float
+    swing30: float = Field(..., description="Half the model's 30-day range as a share of the price")
+    risk: int = Field(..., description="1 = calmest, 100 = most volatile, ranked by swing30")
+
+
+class Screener(BaseModel):
+    total: int = Field(..., description="Companies matching the filters before the limit")
+    rows: list[ScreenerRow]
+
+
+class Candle(BaseModel):
+    time: str
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+
+
+class Indicators(BaseModel):
+    symbol: str
+    candles: list[Candle]
+    sma: dict[str, list[float | None]] = Field(..., description="Simple moving averages keyed by period")
+    ema: dict[str, list[float | None]]
+    rsi: list[float | None]
+    macd: dict[str, list[float | None]] = Field(..., description="line, signal and hist")
+    bollinger: dict[str, list[float | None]] = Field(..., description="mid, upper and lower")
+
+
+class CompareSeries(BaseModel):
+    symbol: str
+    name: str
+    change: list[float | None] = Field(..., description="Percent change from the first common day")
+
+
+class Compare(BaseModel):
+    dates: list[str]
+    series: list[CompareSeries]
+
+
+class SectorTile(BaseModel):
+    sector: str
+    companies: int
+    r1d: float = Field(..., description="Median one-day return")
+    r1m: float
+    swing30: float = Field(..., description="Median 30-day model swing")
+    leaders: list[str]
+    laggards: list[str]
+
+
+class Overview(BaseModel):
+    date: str
+    advancers: int
+    decliners: int
+    sectors: list[SectorTile]

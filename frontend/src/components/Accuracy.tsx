@@ -25,15 +25,15 @@ export default function Accuracy({ r }: { r: Report }) {
     <section className="acc" id="accuracy" aria-labelledby="acc-h">
       <h2 id="acc-h">How often it is right</h2>
       <p className="lede">
-        We hid July to December 2016 from the model, then asked it for {r.forecasts.toLocaleString('en')} forecasts across {r.companies} companies
-        in those months and checked every one against what really happened.
+        We hid the most recent months from the model, then asked it for {r.forecasts.toLocaleString('en')} forecasts across {r.companies} companies
+        made between {longDate(r.origins[0])} and {longDate(r.origins[1])}, and checked every one against what really happened.
       </p>
 
       <div className="acc-grid">
         <div className="acc-item">
           <OutOf10 n={of10(r.inside_range)} />
           <p className="acc-big">{of10(r.inside_range)} in 10</p>
-          <p>The real price ended up inside the shaded range about {of10(r.inside_range)} times in 10, which is what the range is built for.</p>
+          <p>The real price ended up inside the shaded range {in100(r.inside_range)} times in 100. The range is built to hold 80 times in 100{r.inside_range > .85 ? ', so on these months it was a little too careful' : r.inside_range < .75 ? ', so on these months it was too narrow' : ''}.</p>
         </div>
         <div className="acc-item">
           <p className="acc-big">{half(h['5'].range_width)} to {half(h['60'].range_width)}</p>
@@ -43,7 +43,7 @@ export default function Accuracy({ r }: { r: Report }) {
           <p className="acc-big">{better ? 'A little better' : 'About the same'}</p>
           <p>
             Than a simple rule that sizes the range from the stock’s recent ups and downs: it held {in100(r.inside_range)} times in 100 against
-            the rule’s {in100(rule.inside_range)}, at about the same width.
+            the rule’s {in100(rule.inside_range)}, with a range {Math.abs(r.range_width / rule.range_width - 1) < .03 ? 'about as wide' : r.range_width > rule.range_width ? `${Math.round((r.range_width / rule.range_width - 1) * 100)}% wider` : `${Math.round((1 - r.range_width / rule.range_width) * 100)}% narrower`}. Counting both, its score is {Math.round(Math.abs(1 - r.range_score / rule.range_score) * 100) || 'under 1'}% {better ? 'better' : 'worse'}.
           </p>
         </div>
       </div>

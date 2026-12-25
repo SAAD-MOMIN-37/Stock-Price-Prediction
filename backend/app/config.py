@@ -19,6 +19,7 @@ def _origins() -> list[str]:
 @dataclass(frozen=True)
 class Settings:
     models_dir: Path = Path(os.getenv("MODELS_DIR", BASE_DIR / "models"))
+    data_dir: Path = Path(os.getenv("DATA_DIR", BASE_DIR / "data"))
     frontend_dist: Path = Path(os.getenv("FRONTEND_DIST", BASE_DIR.parent / "frontend" / "dist"))
     allowed_origins: list[str] = field(default_factory=_origins)
 

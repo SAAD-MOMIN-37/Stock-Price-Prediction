@@ -20,11 +20,23 @@ QUANTILES = (0.1, 0.5, 0.9)
 _SPLIT_RATIOS = np.array([1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 7, 1 / 8, 1 / 10, 1 / 15, 1 / 20, 2 / 3, 2 / 5, 2, 3, 4, 5, 10])
 
 
-def load_closes(prices_csv: Path) -> pd.DataFrame:
-    """Wide table of closing prices: one row per trading day, one column per ticker."""
-    p = pd.read_csv(prices_csv, usecols=["date", "symbol", "close"])
+def load_prices(path: Path) -> pd.DataFrame:
+    """Long table of daily prices: date, symbol, open, high, low, close, volume (CSV or Parquet)."""
+    p = pd.read_parquet(path) if path.suffix == ".parquet" else pd.read_csv(path)
     p["date"] = p["date"].astype(str).str[:10]
+    return p
+
+
+def load_closes(path: Path) -> pd.DataFrame:
+    """Wide table of closing prices: one row per trading day, one column per ticker."""
+    p = load_prices(path)
     return p.pivot_table(index="date", columns="symbol", values="close").sort_index()
+
+
+def needs_split_fix(path: Path) -> bool:
+    """The old Kaggle CSV is not split-adjusted; the OpenBB/Yahoo Parquet file already is.
+    Running the split detector on adjusted data could mistake a real 33% fall for a 3:2 split."""
+    return path.suffix != ".parquet"
 
 
 def split_adjust(closes: np.ndarray) -> tuple[np.ndarray, int]:

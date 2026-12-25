@@ -1,13 +1,13 @@
-"""Train TrendLens: one GRU for all 501 companies that predicts a 60-day price range.
+"""Train TrendLens: one GRU for all S&P 500 companies that predicts a 60-day price range.
 
-    python train.py --prices ../backend/models/prices.csv --out ../backend/models
+    python train.py --prices ../backend/data/prices.parquet --out ../backend/models
 
-Time-based split, so the test months were never seen while training or tuning:
-    train  forecasts whose 60-day window ends by 31 Dec 2015
-    val    forecasts made in 2016 whose window ends by 30 Jun 2016 (picks the number of epochs)
-    test   forecasts made from 1 Jul 2016 whose window ends by 30 Dec 2016 (reported once)
+Time-based split, counted back from the last day in the data, so the test months were never seen while training or tuning:
+    train  forecasts whose 60-day window ends before the validation start (12 months before the end)
+    val    forecasts made in the 6 months after that, whose window ends before the test start
+    test   forecasts made in the last 6 months whose window ends by the last day (reported once)
 
-Then the same recipe is refit on every window up to 30 Dec 2016 for the live forecast.
+Then the same recipe is refit on every complete window for the live forecast.
 
 Writes:
     trendlens.onnx  the refit model: inputs seq (B, 60, 2) and scal (B, 2), output q (B, 3, 60)
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import sys
 from pathlib import Path
 
@@ -28,25 +29,103 @@ import torch
 import torch.nn as nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
-from app.features import HORIZON, LOOKBACK, QUANTILES, calibrate, decode, load_closes, log_returns, make_inputs, market_returns, split_adjust  # noqa: E402
+from app.features import HORIZON, LOOKBACK, QUANTILES, calibrate, decode, load_closes, log_returns, make_inputs, market_returns, needs_split_fix, split_adjust  # noqa: E402
 
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
 
-class Net(nn.Module):
-    """GRU over 60 days of (stock, market) returns, then a head that outputs low/middle/high for 60 horizons."""
+class Head(nn.Module):
+    """Shared output: low/middle/high for every horizon. Low and high are offsets from the middle, so they never cross."""
 
-    def __init__(self, hidden: int = 96):
+    def __init__(self, width: int, dropout: float = 0.1, hidden: int = 256):
         super().__init__()
-        self.gru = nn.GRU(2, hidden, num_layers=2, batch_first=True, dropout=0.1)
-        self.head = nn.Sequential(nn.Linear(hidden + 2, 256), nn.GELU(), nn.Dropout(0.1), nn.Linear(256, 3 * HORIZON))
+        self.mlp = nn.Sequential(nn.Linear(width + 2, hidden), nn.GELU(), nn.Dropout(dropout), nn.Linear(hidden, 3 * HORIZON))
 
-    def forward(self, seq: torch.Tensor, scal: torch.Tensor) -> torch.Tensor:
-        _, h = self.gru(seq)
-        o = self.head(torch.cat([h[-1], scal], dim=1)).view(-1, 3, HORIZON)
+    def forward(self, z: torch.Tensor, scal: torch.Tensor) -> torch.Tensor:
+        o = self.mlp(torch.cat([z, scal], dim=1)).view(-1, 3, HORIZON)
         mid = o[:, 1]
-        # Low and high are offsets from the middle, so the three never cross.
         return torch.stack([mid - nn.functional.softplus(o[:, 0]), mid, mid + nn.functional.softplus(o[:, 2])], dim=1)
+
+
+class GRUNet(nn.Module):
+    """Stacked GRU over 60 days of (stock, market) returns."""
+
+    def __init__(self, hidden: int = 96, layers: int = 2, dropout: float = 0.1):
+        super().__init__()
+        self.rnn = nn.GRU(2, hidden, num_layers=layers, batch_first=True, dropout=dropout if layers > 1 else 0.0)
+        self.head = Head(hidden, dropout)
+
+    def forward(self, seq, scal):
+        _, h = self.rnn(seq)
+        return self.head(h[-1], scal)
+
+
+class LSTMNet(GRUNet):
+    """Same shape as the GRU, with LSTM cells."""
+
+    def __init__(self, hidden: int = 96, layers: int = 2, dropout: float = 0.1):
+        super().__init__(hidden, layers, dropout)
+        self.rnn = nn.LSTM(2, hidden, num_layers=layers, batch_first=True, dropout=dropout if layers > 1 else 0.0)
+
+    def forward(self, seq, scal):
+        _, (h, _) = self.rnn(seq)
+        return self.head(h[-1], scal)
+
+
+class TCNNet(nn.Module):
+    """Dilated causal convolutions with residual connections, then the last step and the window average."""
+
+    def __init__(self, ch: int = 64, levels: int = 5, dropout: float = 0.1):
+        super().__init__()
+        self.inp = nn.Conv1d(2, ch, 1)
+        self.blocks = nn.ModuleList()
+        for i in range(levels):
+            dil = 2 ** i
+            self.blocks.append(nn.Sequential(nn.ConstantPad1d((2 * dil, 0), 0.0), nn.Conv1d(ch, ch, 3, dilation=dil), nn.GELU(), nn.Dropout(dropout)))
+        self.head = Head(2 * ch, dropout)
+
+    def forward(self, seq, scal):
+        h = self.inp(seq.transpose(1, 2))
+        for blk in self.blocks:
+            h = h + blk(h)
+        return self.head(torch.cat([h[:, :, -1], h.mean(dim=2)], dim=1), scal)
+
+
+class TransformerNet(nn.Module):
+    """Transformer encoder with learned positions; the last day's token and the average are read out."""
+
+    def __init__(self, d: int = 64, layers: int = 2, heads: int = 4, ff: int = 128, dropout: float = 0.1):
+        super().__init__()
+        self.inp = nn.Linear(2, d)
+        self.pos = nn.Parameter(torch.zeros(1, LOOKBACK, d))
+        layer = nn.TransformerEncoderLayer(d, heads, ff, dropout=dropout, batch_first=True, norm_first=True)
+        self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
+        self.head = Head(2 * d, dropout)
+
+    def forward(self, seq, scal):
+        h = self.enc(self.inp(seq) + self.pos)
+        return self.head(torch.cat([h[:, -1], h.mean(dim=1)], dim=1), scal)
+
+
+class Ensemble(nn.Module):
+    """Average of several trained models' low/middle/high. Exported as one ONNX graph."""
+
+    def __init__(self, members: list[nn.Module]):
+        super().__init__()
+        self.members = nn.ModuleList(members)
+
+    def forward(self, seq, scal):
+        return torch.stack([m(seq, scal) for m in self.members]).mean(dim=0)
+
+
+ARCHS = {"gru": GRUNet, "lstm": LSTMNet, "tcn": TCNNet, "transformer": TransformerNet}
+Net = GRUNet
+
+
+def build(spec: dict) -> nn.Module:
+    """spec: {"arch": "transformer", "d": 128, "layers": 4, ...}; training keys (lr, epochs) are ignored here."""
+    kw = {k: v for k, v in spec.items() if k not in ("arch", "lr", "epochs", "name", "wd", "seed")}
+    return ARCHS[spec["arch"]](**kw)
 
 
 def pinball(pred: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
@@ -62,9 +141,10 @@ class Data:
         self.symbols = list(wide.columns)
         closes = wide.to_numpy(dtype=float).copy()
         splits = 0
-        for j in range(closes.shape[1]):
-            closes[:, j], n = split_adjust(closes[:, j])
-            splits += n
+        if needs_split_fix(prices):
+            for j in range(closes.shape[1]):
+                closes[:, j], n = split_adjust(closes[:, j])
+                splits += n
         self.closes = closes
         self.ret = log_returns(closes)
         self.mkt = market_returns(self.ret)
@@ -104,7 +184,7 @@ class Data:
         return seq, scal, sigma, y.astype(np.float32)
 
 
-def run(model: Net, d: Data, p: np.ndarray, bs: int = 4096) -> np.ndarray:
+def run(model: nn.Module, d: Data, p: np.ndarray, bs: int = 4096) -> np.ndarray:
     model.eval()
     out = []
     with torch.no_grad():
@@ -114,17 +194,22 @@ def run(model: Net, d: Data, p: np.ndarray, bs: int = 4096) -> np.ndarray:
     return np.concatenate(out)
 
 
-def val_loss(model: Net, d: Data, p: np.ndarray) -> float:
+def val_loss(model: nn.Module, d: Data, p: np.ndarray) -> float:
     q = run(model, d, p)
     _, _, _, y = d.batch(p)
     return float(pinball(torch.from_numpy(q), torch.from_numpy(y)))
 
 
-def train(d: Data, train_p: np.ndarray, epochs: int, val_p: np.ndarray | None = None, seed: int = 37, bs: int = 1024, lr: float = 2e-3):
+def train(d: Data, train_p: np.ndarray, epochs: int, val_p: np.ndarray | None = None, seed: int = 37, bs: int = 1024, lr: float = 2e-3,
+          arch: str = "gru", spec: dict | None = None, patience: int = 0):
+    """Train one model. With val_p and patience > 0, stop after `patience` epochs without a better validation loss
+    and return the best epoch's weights."""
+    spec = spec or {"arch": arch}
+    seed, lr = spec.get("seed", seed), spec.get("lr", lr)
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    model = Net().to(DEV)
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
+    model = build(spec).to(DEV)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=spec.get("wd", 1e-4))
     steps = epochs * (len(train_p) // bs)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=max(steps, 1), pct_start=0.1)
     history = []
@@ -143,7 +228,14 @@ def train(d: Data, train_p: np.ndarray, epochs: int, val_p: np.ndarray | None = 
             tot += loss.item()
         v = val_loss(model, d, val_p) if val_p is not None else None
         history.append(v)
-        print(f"epoch {ep + 1}/{epochs}  train {tot / max(1, len(train_p) // bs):.4f}" + (f"  val {v:.4f}" if v is not None else ""))
+        print(f"epoch {ep + 1}/{epochs}  train {tot / max(1, len(train_p) // bs):.4f}" + (f"  val {v:.4f}" if v is not None else ""), flush=True)
+        if patience and v is not None:
+            if v <= min(history):
+                best_state = {k: t.detach().clone() for k, t in model.state_dict().items()}
+            elif ep - int(np.argmin(history)) >= patience:
+                break
+    if patience and val_p is not None:
+        model.load_state_dict(best_state)
     return model, history
 
 
@@ -219,37 +311,84 @@ def evaluate(q: np.ndarray, d: Data, p: np.ndarray, cal: dict | None = None) -> 
     }
 
 
-def export_onnx(model: Net, path: Path) -> None:
+def export_onnx(model: nn.Module, path: Path) -> None:
     model = model.cpu().eval()
     seq, scal = torch.zeros(1, LOOKBACK, 2), torch.zeros(1, 2)
     torch.onnx.export(model, (seq, scal), str(path), input_names=["seq", "scal"], output_names=["q"],
                       dynamic_axes={"seq": {0: "b"}, "scal": {0: "b"}, "q": {0: "b"}}, opset_version=17, dynamo=False)
 
 
+def fit(d: Data, p: np.ndarray, members: list[dict], stride_note: str = "") -> nn.Module:
+    """Train every member of a config on the same windows; one member is returned as is, several as an Ensemble."""
+    models = []
+    for m in members:
+        print("training", m.get("name", m["arch"]), stride_note, flush=True)
+        model, _ = train(d, p, int(m["epochs"]), spec=m)
+        models.append(model.eval())
+    return models[0] if len(models) == 1 else Ensemble(models).to(DEV)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prices", default="../backend/models/prices.csv")
+    ap.add_argument("--prices", default="../backend/data/prices.parquet")
     ap.add_argument("--out", default="../backend/models")
     ap.add_argument("--epochs", type=int, default=8)
+    ap.add_argument("--archs", default=",".join(ARCHS), help="architectures to compare on validation")
+    ap.add_argument("--stride", type=int, default=2, help="use every n-th day as a forecast origin when training")
+    ap.add_argument("--val-months", type=int, default=12, help="validation length; picks the model and fits the calibration")
+    ap.add_argument("--test-months", type=int, default=6)
+    ap.add_argument("--config", default="", help="model_config.json from tune.py: train that model or ensemble, skip the comparison")
+    ap.add_argument("--quick", default="", help="ARCH:EPOCHS to skip the comparison, e.g. transformer:1 (used by the weekly retrain)")
     a = ap.parse_args()
     out = Path(a.out)
     d = Data(Path(a.prices))
     T = len(d.dates)
-    end_train = d.day("2016-01-01") - 1 - HORIZON          # last origin whose window ends in 2015
-    val_from, val_to = d.day("2016-01-01"), d.day("2016-07-01") - 1 - HORIZON
-    test_from, test_to = d.day("2016-07-01"), T - 1 - HORIZON
-    train_p = d.pairs(0, end_train)
+    end = np.datetime64(d.dates[-1])
+    test_start = str(end - np.timedelta64(round(a.test_months * 30.44), "D"))
+    val_start = str(np.datetime64(test_start) - np.timedelta64(round(a.val_months * 30.44), "D"))
+    print("validation from", val_start, "test from", test_start, "data ends", d.dates[-1])
+    end_train = d.day(val_start) - 1 - HORIZON           # last origin whose window ends before validation
+    val_from, val_to = d.day(val_start), d.day(test_start) - 1 - HORIZON
+    test_from, test_to = d.day(test_start), T - 1 - HORIZON
+    train_p = d.pairs(0, end_train, a.stride)
     val_p = d.pairs(val_from, val_to)
     test_p = d.pairs(test_from, test_to)
     print(f"train {len(train_p):,}  val {len(val_p):,}  test {len(test_p):,} forecasts")
 
-    # 1. Pick the epoch count on validation.
-    _, hist = train(d, train_p, a.epochs, val_p)
-    best = int(np.argmin(hist)) + 1
-    print("best epochs", best)
+    # 1. Pick the architecture and epoch count on validation (pinball loss). The test months are not looked at.
+    selection = {}
+    cfg = json.loads(Path(a.config).read_text()) if a.config else None
+    if cfg:
+        a.quick = ""
+        tuning = Path(__file__).with_name("tuning.json")
+        if tuning.exists():  # keep the sweep's results with the model, for the site and the model card
+            t = json.loads(tuning.read_text())
+            selection = {r["name"]: {"val_loss": r["val_loss"], "epochs": r["epochs"], "params": r["params"]} for r in t["results"]}
+            selection["_ensemble"] = {"val_loss": t["config"]["val_loss"], "members": [m["name"] for m in t["config"]["members"]],
+                                      "simple_rule": t["config"]["simple_rule_loss"]}
+    if a.quick:
+        q_arch, q_ep = a.quick.split(":")
+        prev = json.loads((out / "report.json").read_text()) if (out / "report.json").exists() else {}
+        selection = prev.get("selection", {}) or {q_arch: {"val_loss": None, "epochs": int(q_ep)}}
+        selection.setdefault(q_arch, {"val_loss": None, "epochs": int(q_ep)})
+    for arch in ([] if (a.quick or cfg) else a.archs.split(",")):
+        t0 = time.time()
+        _, hist = train(d, train_p, a.epochs, val_p, arch=arch)
+        k = int(np.argmin(hist))
+        selection[arch] = {"val_loss": round(float(hist[k]), 5), "epochs": k + 1, "minutes": round((time.time() - t0) / 60, 1)}
+        print("==", arch, selection[arch])
+    if cfg:
+        arch = "+".join(m.get("name", m["arch"]) for m in cfg["members"])
+        best = max(int(m["epochs"]) for m in cfg["members"])
+    elif a.quick:
+        arch, best = q_arch, int(q_ep)
+    else:
+        arch = min(selection, key=lambda x: selection[x]["val_loss"])
+        best = selection[arch]["epochs"]
+    print("chosen", arch, "epochs", best, json.dumps(selection))
 
     # 2. Held-out model: same recipe on the training windows only. Calibrated on validation, scored once on test.
-    hold, _ = train(d, train_p, best)
+    hold = fit(d, train_p, cfg["members"], "(held out)") if cfg else train(d, train_p, best, arch=arch)[0]
     q_val, q_test = run(hold, d, val_p), run(hold, d, test_p)
     cal = fit_calibration(q_val, d, val_p)
     print("calibration: shrink", cal["shrink"], "widen", cal["widen"][0], "->", cal["widen"][-1])
@@ -262,7 +401,8 @@ def main() -> None:
     report["simple_rule"]["by_horizon"] = {h: {k: v[k] for k in ("inside_range", "range_width", "range_score")} for h, v in rule["by_horizon"].items()}
     print("simple rule", {k: round(v, 4) for k, v in report["simple_rule"].items() if k != "by_horizon"},
           "model", {k: round(report[k], 4) for k in ("inside_range", "range_width", "range_score")})
-    report.update({"epochs": best, "lookback": LOOKBACK, "horizon": HORIZON, "quantiles": list(QUANTILES),
+    report.update({"architecture": arch, "selection": selection, "config": cfg, "epochs": best, "trained_on": [str(d.dates[0]), str(d.dates[-1])],
+                   "val_window": [val_start, test_start], "test_window": [test_start, str(d.dates[-1])], "lookback": LOOKBACK, "horizon": HORIZON, "quantiles": list(QUANTILES),
                    "train_forecasts": int(len(train_p)), "val_forecasts": int(len(val_p)), "data_end": str(d.dates[-1]),
                    "before_calibration": {k: raw[k] for k in ("model_error", "no_change_error", "inside_range")},
                    "calibration": {"shrink": cal["shrink"]}})
@@ -287,7 +427,8 @@ def main() -> None:
         }
 
     # 3. Live model: the same recipe on every complete window.
-    final, _ = train(d, d.pairs(0, T - 1 - HORIZON), best)
+    all_p = d.pairs(0, T - 1 - HORIZON, a.stride)
+    final = fit(d, all_p, cfg["members"], "(all history)") if cfg else train(d, all_p, best, arch=arch)[0]
     out.mkdir(parents=True, exist_ok=True)
     export_onnx(final, out / "trendlens.onnx")
     (out / "report.json").write_text(json.dumps(report, indent=1))

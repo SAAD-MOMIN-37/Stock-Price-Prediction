@@ -15,6 +15,6 @@
     <path d="M41 41l12 12" stroke="#17233E" stroke-width="6" stroke-linecap="round"/>
   </g>
   <text x="138" y="140" font-family="Archivo, Arial Narrow, sans-serif" font-weight="800" font-size="64" fill="#17233E" letter-spacing="-1">TrendLens</text>
-  <text x="62" y="200" font-family="Archivo, Arial, sans-serif" font-size="24" fill="#55627A">Likely 60-day price ranges for 501 S&amp;P 500 stocks,</text>
-  <text x="62" y="232" font-family="Archivo, Arial, sans-serif" font-size="24" fill="#55627A">tested on months the model never saw.</text>
+  <text x="62" y="200" font-family="Archivo, Arial, sans-serif" font-size="23" fill="#55627A">Charts, a screener and likely 60-day ranges</text>
+  <text x="62" y="232" font-family="Archivo, Arial, sans-serif" font-size="23" fill="#55627A">for 502 S&amp;P 500 stocks, tested on unseen months.</text>
 </svg>

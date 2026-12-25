@@ -27,3 +27,8 @@ Thumbs.db
 *.log
 
 plan_md
+# Market data downloaded by backend/pipeline (rebuilt daily in CI)
+backend/data/
+
+# Site data, rebuilt from backend/data by the daily workflow
+frontend/public/data/

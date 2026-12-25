@@ -18,12 +18,12 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.forecaster = Forecaster(settings.models_dir)
+    app.state.forecaster = Forecaster(settings.models_dir, settings.data_dir)
     logging.getLogger(__name__).info("Loaded %d companies", len(app.state.forecaster.companies))
     yield
 
 
-app = FastAPI(title="TrendLens API", version="3.0.0", description="60-day price ranges for 501 S&P 500 companies.", lifespan=lifespan)
+app = FastAPI(title="TrendLens API", version="4.0.0", description="Daily S&P 500 prices with a screener, indicators and 60-day price ranges.", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow_methods=["GET"], allow_headers=["Content-Type"])
 app.include_router(router)
 

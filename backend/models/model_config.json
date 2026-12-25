@@ -1,0 +1,36 @@
+{
+ "members": [
+  {
+   "name": "lstm-large-slow",
+   "arch": "lstm",
+   "hidden": 192,
+   "layers": 3,
+   "lr": 0.001,
+   "epochs": 1
+  },
+  {
+   "name": "transformer-medium",
+   "arch": "transformer",
+   "d": 128,
+   "layers": 3,
+   "heads": 8,
+   "ff": 256,
+   "epochs": 1
+  },
+  {
+   "name": "lstm-small",
+   "arch": "lstm",
+   "hidden": 96,
+   "layers": 2,
+   "epochs": 1
+  }
+ ],
+ "val_loss": 0.27289,
+ "single_best": "lstm-large-slow",
+ "single_best_loss": 0.27374,
+ "simple_rule_loss": 0.27344,
+ "val_window": [
+  "2025-06-24",
+  "2026-06-24"
+ ]
+}

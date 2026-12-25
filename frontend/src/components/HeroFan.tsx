@@ -4,7 +4,7 @@ import { money } from '../lib/format'
 // The product in one picture: the last 90 closes in ink, then the 60-day range opening up like a fan.
 export default function HeroFan({ s }: { s: Series }) {
   const W = 520, H = 300, P = 14, PY = 30
-  const hist = s.hist.slice(-90)
+  const hist = s.c.slice(-90)
   const n = hist.length + s.mid.length
   const vals = [...hist, ...s.low, ...s.high]
   const lo = Math.min(...vals), hi = Math.max(...vals)

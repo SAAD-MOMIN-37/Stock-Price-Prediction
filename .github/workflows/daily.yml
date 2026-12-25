@@ -1,0 +1,111 @@
+name: Prices and deploy
+
+# Every 30 minutes while the US market is open, and once after the close: download fresh prices, rebuild the site data
+# with the saved model, and deploy to Cloudflare Pages. During trading hours the last candle is today's price so far
+# (Yahoo's daily bar, about 15 minutes delayed).
+on:
+  schedule:
+    - cron: "*/30 13-21 * * 1-5"  # covers 9:30-16:00 New York in summer and winter; the first step skips closed hours
+    - cron: "30 22 * * 1-5"       # after the close: the final daily bar
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:                  # the weekly retrain deploys through this file
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Scheduled runs use main, so a model the weekly retrain just committed is picked up.
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+
+      - name: Skip when the market is closed
+        id: gate
+        run: |
+          if [ "${{ github.event.schedule }}" = "*/30 13-21 * * 1-5" ]; then
+            hour=$(TZ=America/New_York date +%H%M)
+            if [ "$hour" -lt 0930 ] || [ "$hour" -gt 1615 ]; then echo "run=no" >> "$GITHUB_OUTPUT"; exit 0; fi
+          fi
+          echo "run=yes" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == 'yes'
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements*.txt
+            backend/pipeline/requirements.txt
+
+      - name: Install Python packages
+        if: steps.gate.outputs.run == 'yes'
+        run: pip install -r backend/requirements-dev.txt -r backend/pipeline/requirements.txt
+
+      # Keep the price history between runs so most days only download the last few weeks.
+      - name: Restore price history
+        if: steps.gate.outputs.run == 'yes'
+        uses: actions/cache/restore@v4
+        with:
+          path: backend/data
+          key: prices-${{ github.run_id }}
+          restore-keys: prices-
+
+      - name: Download prices
+        if: steps.gate.outputs.run == 'yes'
+        working-directory: backend
+        run: |
+          if [ -f data/prices.parquet ]; then python -m pipeline.fetch --out data --days 10; else python -m pipeline.fetch --out data; fi
+
+      - name: Save price history
+        if: steps.gate.outputs.run == 'yes'
+        uses: actions/cache/save@v4
+        with:
+          path: backend/data
+          key: prices-${{ github.run_id }}
+
+      - name: Test the API
+        if: steps.gate.outputs.run == 'yes'
+        working-directory: backend
+        run: python -m pytest -q tests
+
+      - name: Write the site data
+        if: steps.gate.outputs.run == 'yes'
+        working-directory: backend
+        run: python scripts/export_static.py ../frontend/public/data
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'yes'
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the site
+        if: steps.gate.outputs.run == 'yes'
+        working-directory: frontend
+        run: npm ci && npm run build
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.gate.outputs.run == 'yes' && (github.ref == 'refs/heads/main' || github.event_name != 'push')
+        working-directory: frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::warning::CLOUDFLARE_API_TOKEN is not set, skipping deploy"; exit 0; fi
+          npx --yes wrangler@4 pages deploy dist --project-name saad-stock-forecast --branch main --commit-dirty=true

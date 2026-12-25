@@ -1,20 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Accuracy from './components/Accuracy'
-import Chart from './components/Chart'
-import CompanyList from './components/CompanyList'
 import HeroFan from './components/HeroFan'
-import SplitFlapText from './components/SplitFlapText'
-import { loadCompanies, loadReport, loadSeries, tradingDaysAfter, type Company, type Report, type Series } from './lib/data'
-import { longDate, money, pctChange } from './lib/format'
+import Market from './components/Market'
+import Screener, { type Filters } from './components/Screener'
+import Workspace from './components/Workspace'
+import { loadMeta, loadOverview, loadReport, loadRows, loadSeries, type Meta, type Overview, type Report, type Row, type Series } from './lib/data'
+import { longDate, nyTime } from './lib/format'
+import { href, useRoute } from './lib/route'
+import { useWatchlist } from './lib/watchlist'
 
 const REPO = 'https://github.com/SAAD-MOMIN-37/TrendLens'
-const MAX = 60
-const SECTIONS = [
-  { id: 'forecast', label: 'Forecast' },
-  { id: 'accuracy', label: 'Accuracy' },
-  { id: 'method', label: 'How it works' },
-] as const
-
+const ARCH_NAMES: Record<string, string> = { gru: 'GRU', lstm: 'LSTM', tcn: 'Temporal convolution', transformer: 'Transformer' }
+const SIZE: Record<string, string> = { small: 'small', large: 'large', medium: 'medium', wide: 'wide', xl: 'extra large' }
+/** "lstm-large-slow" -> "LSTM, large, slower learning" */
+const modelName = (k: string) => {
+  const [arch, ...rest] = k.split('-')
+  const bits = rest.map(r => r === 'slow' ? 'slower learning' : SIZE[r] ?? r)
+  return [ARCH_NAMES[arch] ?? arch, ...bits].join(', ')
+}
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function Logo() {
@@ -28,197 +31,165 @@ function Logo() {
 }
 
 export default function App() {
-  const [companies, setCompanies] = useState<Company[]>([])
+  const route = useRoute()
+  const watch = useWatchlist()
+  const [rows, setRows] = useState<Row[]>([])
+  const [ov, setOv] = useState<Overview | null>(null)
   const [report, setReport] = useState<Report | null>(null)
-  const [symbol, setSymbol] = useState(() => new URLSearchParams(location.hash.slice(1)).get('s') ?? 'MSFT')
-  const [series, setSeries] = useState<Series | null>(null)
-  const [horizon, setHorizon] = useState(30)
-  const [mode, setMode] = useState<'ahead' | 'back'>('ahead')
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [hero, setHero] = useState<Series | null>(null)
   const [error, setError] = useState('')
-  const [heroSeries, setHeroSeries] = useState<Series | null>(null)
+  const [lastSym, setLastSym] = useState(() => localStorage.getItem('tl.last') ?? 'MSFT')
+  const [seed, setSeed] = useState<{ n: number; f: Partial<Filters> }>({ n: 0, f: {} })
+  const [jump, setJump] = useState('')
   const [scrolled, setScrolled] = useState(false)
-  const [inView, setInView] = useState('')
 
   useEffect(() => {
-    loadCompanies().then(setCompanies).catch(() => setError('The company list did not load. Refresh the page to try again.'))
+    loadRows().then(setRows).catch(() => setError('The market data did not load. Refresh the page to try again.'))
+    loadOverview().then(setOv).catch(() => {})
     loadReport().then(setReport).catch(() => {})
-    loadSeries('MSFT').then(setHeroSeries).catch(() => {})
+    loadMeta().then(setMeta).catch(() => {})
+    loadSeries('MSFT').then(setHero).catch(() => {})
   }, [])
   useEffect(() => {
-    setSeries(null); setError('')
-    history.replaceState(null, '', `#s=${symbol}`)
-    loadSeries(symbol).then(setSeries).catch(() => setError(`There is no forecast for ${symbol}. Pick a company from the list.`))
-  }, [symbol])
-
+    if (route.page === 'chart') { setLastSym(route.symbol); localStorage.setItem('tl.last', route.symbol) }
+    scrollTo({ top: 0 })
+    document.title = route.page === 'chart' ? `${route.symbol} chart and 60-day range · TrendLens` : route.page === 'screener' ? 'Stock screener · TrendLens' : 'TrendLens: S&P 500 charts, screener and price ranges'
+  }, [route.page, route.page === 'chart' ? route.symbol : ''])
   useEffect(() => {
-    const onScroll = () => {
-      setScrolled(scrollY > 8)
-      const line = innerHeight * 0.4
-      let cur = ''
-      for (const s of SECTIONS) {
-        const el = document.getElementById(s.id)
-        if (el && el.getBoundingClientRect().top <= line) cur = s.id
-      }
-      if (innerHeight + scrollY >= document.body.scrollHeight - 4) cur = SECTIONS[SECTIONS.length - 1].id
-      setInView(cur)
-    }
-    onScroll()
-    addEventListener('scroll', onScroll, { passive: true })
-    return () => removeEventListener('scroll', onScroll)
-  }, [report])
+    const on = () => setScrolled(scrollY > 8)
+    addEventListener('scroll', on, { passive: true })
+    return () => removeEventListener('scroll', on)
+  }, [])
 
-  const go = useCallback((id: string) => (e: React.MouseEvent) => {
+  const open = useCallback((s: string) => { location.hash = href({ page: 'chart', symbol: s }) }, [])
+  const screen = (f: Partial<Filters>) => { setSeed(x => ({ n: x.n + 1, f })); location.hash = href({ page: 'screener' }) }
+  const go = (id: string) => (e: React.MouseEvent) => {
     e.preventDefault()
-    document.getElementById(id)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' })
-  }, [])
+    const el = document.getElementById(id)
+    if (el) el.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' })
+    else { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView(), 50) }
+  }
+  const onJump = (e: React.FormEvent) => {
+    e.preventDefault()
+    const v = jump.trim().toUpperCase().split(/\s/)[0]
+    const hit = rows.find(r => r.s === v) ?? rows.find(r => r.n.toUpperCase().includes(jump.trim().toUpperCase()))
+    if (hit) { open(hit.s); setJump('') }
+  }
 
-  const view = useMemo(() => {
-    if (!series) return null
-    const last = series.hist[series.hist.length - 1]
-    const lastDate = series.dates[series.dates.length - 1]
-    const i = horizon - 1
-    return {
-      last, lastDate, mid: series.mid[i], low: series.low[i], high: series.high[i],
-      move: pctChange(last, series.mid[i]),
-      future: tradingDaysAfter(lastDate, MAX), dates: series.dates.slice(-120), hist: series.hist.slice(-120),
-    }
-  }, [series, horizon])
-
-  const back = useMemo(() => {
-    if (!series?.bt || !report) return null
-    const bt = series.bt
-    const k = series.dates.indexOf(bt.origin)
-    if (k < 0) return null
-    const inside = bt.actual.filter((a, i) => a >= bt.low[i] && a <= bt.high[i]).length
-    return { bt, inside, dates: series.dates.slice(Math.max(0, k - 119), k + 1), hist: series.hist.slice(Math.max(0, k - 119), k + 1), future: report.backtest_dates }
-  }, [series, report])
-
+  const sel = report?.selection
   return (
     <div className="app">
-      <a className="skip" href="#forecast">Skip to the forecast</a>
+      <a className="skip" href="#main">Skip to content</a>
       <header className={`top${scrolled ? ' scrolled' : ''}`}>
         <div className="top-in">
-          <a className="brand" href="#" onClick={e => { e.preventDefault(); scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' }) }}>
-            <Logo /><span>TrendLens</span>
-          </a>
-          <nav className="top-nav" aria-label="Sections">
-            {SECTIONS.map(s => (
-              <a key={s.id} href={`#${s.id}`} onClick={go(s.id)} className={inView === s.id ? 'on' : undefined} aria-current={inView === s.id ? 'true' : undefined}>{s.label}</a>
-            ))}
+          <a className="brand" href="#/"><Logo /><span>TrendLens</span></a>
+          <nav className="top-nav" aria-label="Pages">
+            <a href="#/" aria-current={route.page === 'home' ? 'page' : undefined}>Markets</a>
+            <a href={href({ page: 'chart', symbol: lastSym })} aria-current={route.page === 'chart' ? 'page' : undefined}>Chart</a>
+            <a href="#/screener" aria-current={route.page === 'screener' ? 'page' : undefined}>Screener</a>
+            <a href="#accuracy" onClick={go('accuracy')}>Accuracy</a>
           </nav>
+          <form className="jump" onSubmit={onJump} role="search">
+            <label className="sr" htmlFor="jump">Open a chart</label>
+            <input id="jump" list="jump-list" value={jump} onChange={e => setJump(e.target.value)} placeholder="Ticker or company" autoComplete="off" />
+            <datalist id="jump-list">{rows.map(r => <option key={r.s} value={r.s}>{r.n}</option>)}</datalist>
+          </form>
           <a className="gh" href={REPO} target="_blank" rel="noreferrer">GitHub<span className="sr"> (opens in a new tab)</span></a>
         </div>
       </header>
+      {error && <p className="error top-err" role="alert">{error}</p>}
 
-      <section className="hero" aria-labelledby="hero-h">
-        <div className="hero-text">
-        <h1 id="hero-h">Where could a stock be in 60 trading days?</h1>
-        <p>
-          TrendLens gives a likely price range for each of 501 S&amp;P 500 companies, not a single magic number, and shows you how often that range
-          held on months the model never saw.
-        </p>
-        <div className="hero-cta">
-          <a className="btn" href="#forecast" onClick={go('forecast')}>Pick a company</a>
-          <a className="btn ghost" href="#accuracy" onClick={go('accuracy')}>See how often it is right</a>
-        </div>
-        </div>
-        {heroSeries && <HeroFan s={heroSeries} />}
-      </section>
+      {route.page === 'chart' && <Workspace meta={meta} rows={rows} symbol={route.symbol} onOpen={open} watch={watch} />}
+      {route.page === 'screener' && (
+        <main id="main">{rows.length ? <Screener key={seed.n} initial={seed.f} rows={rows} watch={watch} onOpen={open} /> : <p className="wait pad">Loading the screener…</p>}</main>
+      )}
+      {route.page === 'home' && (
+        <main id="main">
+          <section className="hero" aria-labelledby="hero-h">
+            <div className="hero-text">
+              <h1 id="hero-h">Charts, a screener and an honest 60-day range for every S&amp;P 500 stock.</h1>
+              <p>
+                Daily candles with the indicators traders use, filters across {rows.length || 500} companies, and a model that draws where each price will
+                most likely be, checked on months it never saw.{meta && (meta.intraday && meta.fetched_at
+                  ? <> Live during US trading hours, about 15 minutes delayed; last updated {nyTime(meta.fetched_at)} New York time.</>
+                  : <> Prices to the close on {longDate(meta.data_end)}; refreshed every 30 minutes while the US market is open.</>)}
+              </p>
+              <div className="hero-cta">
+                <a className="btn" href={href({ page: 'chart', symbol: lastSym })}>Open the chart</a>
+                <a className="btn ghost" href="#/screener">Screen stocks</a>
+              </div>
+            </div>
+            {hero && <HeroFan s={hero} />}
+          </section>
 
-      <section id="forecast" className="work" aria-label="Forecast">
-        <div className="frame">
-          <CompanyList companies={companies} selected={symbol} onSelect={setSymbol} />
-          <main className="sheet">
-            {error && <p className="error" role="alert">{error}</p>}
-            {!series || !view ? <p className="wait">Loading the forecast…</p> : (
-              <>
-                <div className="title">
-                  <h2>{series.n}</h2>
-                  <p className="sub"><SplitFlapText key={series.s} text={series.s} padTo={4} charset="alpha" fontSize={22} tileColor="#17233E" textColor="#F8FBF6" tileRadius={3} gap={2} aria-label={`Ticker ${series.s}`} />{series.sector && <span>{series.sector}</span>}</p>
+          {ov && rows.length > 0 && <Market ov={ov} rows={rows} watch={watch.list} onOpen={open} onSector={s => screen({ sectors: [s] })} />}
+          {report && <Accuracy r={report} />}
+
+          <section className="method" id="method" aria-labelledby="m-h">
+            <h2 id="m-h">How it works</h2>
+            <p className="lede">Prices arrive every evening, a small neural network reads them, and the site is rebuilt. No server, no account, no tracking.</p>
+            <ol className="steps">
+              <li>
+                <h3>Prices all day, history from 2010</h3>
+                <p>Every 30 minutes while the US market is open, and once after the close, a scheduled job downloads prices for every S&amp;P 500 company through OpenBB, an open-source data platform, and rebuilds the site. During the day the last candle is today’s price so far.</p>
+              </li>
+              <li>
+                <h3>One model reads every company</h3>
+                <p>It looks at the last 60 days of moves for the stock next to the whole market, measured against how jumpy that stock usually is, and draws a low and a high for each of the next 60 trading days. Every week it is retrained on all the history up to the latest close.</p>
+              </li>
+              <li>
+                <h3>Tested before it is trusted</h3>
+                <p>Fourteen networks of four kinds and several sizes were trained on the older years and compared on the following twelve months. The best few are averaged, and that average was tested once on the latest six months, which no model had seen.</p>
+              </li>
+            </ol>
+            {sel && (() => {
+              const ens = sel._ensemble
+              const members = new Set(ens?.members ?? [report?.architecture])
+              const rows = Object.entries(sel).filter(([k]) => k !== '_ensemble').sort((x, y) => x[1].val_loss - y[1].val_loss)
+              return (
+                <div className="acc-table">
+                  <table>
+                    <caption>
+                      {rows.length} networks compared on the twelve comparison months (lower is better).
+                      {ens && <> The site averages the {ens.members!.length} marked ones, which scored {ens.val_loss.toFixed(4)} together; the simple rule scored {ens.simple_rule?.toFixed(4)}.</>}
+                    </caption>
+                    <thead><tr><th scope="col">Network</th><th scope="col">Error</th><th scope="col">Size</th></tr></thead>
+                    <tbody>
+                      {rows.map(([k, v]) => (
+                        <tr key={k} className={members.has(k) ? 'chosen' : undefined}>
+                          <th scope="row">{modelName(k)}{members.has(k) && ' (used)'}</th>
+                          <td>{v.val_loss.toFixed(4)}</td>
+                          <td>{v.params ? `${Math.round(v.params / 1000)}k weights` : '–'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-
-                <div className="modes" role="tablist" aria-label="Chart view">
-                  <button role="tab" aria-selected={mode === 'ahead'} onClick={() => setMode('ahead')}>Looking ahead</button>
-                  <button role="tab" aria-selected={mode === 'back'} onClick={() => setMode('back')} disabled={!back}>Check it on the past</button>
-                </div>
-
-                {mode === 'ahead' || !back ? (
-                  <>
-                    <p className="reading" aria-live="polite">
-                      Closed at <strong>{money(view.last)}</strong> on {longDate(view.lastDate)}. In {horizon} trading {horizon === 1 ? 'day' : 'days'} it will
-                      most likely be between <strong>{money(view.low)}</strong> and <strong>{money(view.high)}</strong>
-                      {Math.abs(view.move) < 0.05
-                        ? <>, a swing of about ±{(((view.high - view.low) / 2 / view.last) * 100).toFixed(1)}%.</>
-                        : <>. The middle guess is {money(view.mid)}, <span className={view.move >= 0 ? 'up' : 'down'}>{view.move >= 0 ? 'up' : 'down'} {Math.abs(view.move).toFixed(1)}%</span>.</>}
-                    </p>
-                    <Chart dates={view.dates} hist={view.hist} futureDates={view.future} mid={series.mid} low={series.low} high={series.high} horizon={horizon}
-                      label={`Closing prices for the last ${view.hist.length} trading days, and a range of ${money(view.low)} to ${money(view.high)} after ${horizon} trading days`} />
-                    <div className="ruler">
-                      <label htmlFor="h">How far ahead: {horizon} trading {horizon === 1 ? 'day' : 'days'}</label>
-                      <input id="h" type="range" min={1} max={MAX} value={horizon} onChange={e => setHorizon(+e.target.value)} />
-                      <div className="marks" aria-hidden="true">{[1, 10, 20, 30, 40, 50, 60].map(m => <span key={m}>{m}</span>)}</div>
-                    </div>
-                    <p className="legend"><span className="k-ink" /> Real closing price <span className="k-pencil" /> Middle line <span className="k-band" /> Likely range (8 in 10)</p>
-                  </>
-                ) : (
-                  <>
-                    <p className="reading" aria-live="polite">
-                      On {longDate(back.bt.origin)} a copy of the model that had seen nothing later made this forecast. The real price stayed inside
-                      its range on <strong>{back.inside} of 60</strong> trading days.
-                    </p>
-                    <Chart dates={back.dates} hist={back.hist} futureDates={back.future} mid={back.bt.mid} low={back.bt.low} high={back.bt.high} horizon={MAX}
-                      actual={back.bt.actual} splitLabel="Forecast made"
-                      label={`Forecast made on ${longDate(back.bt.origin)} next to the real price; the real price stayed inside the range on ${back.inside} of 60 days`} />
-                    <p className="legend"><span className="k-ink" /> Real closing price <span className="k-pencil" /> Middle line <span className="k-band" /> Likely range <span className="k-actual" /> What really happened</p>
-                  </>
-                )}
-                <p className="note">The data stops on {longDate(view.lastDate)}, so these are forecasts for early 2017, not for today. A learning project, not financial advice.</p>
-              </>
-            )}
-          </main>
-        </div>
-      </section>
-
-      {report && <Accuracy r={report} />}
-
-      <section className="method" id="method" aria-labelledby="m-h">
-        <h2 id="m-h">How it works</h2>
-        <p className="lede">One small neural network learned from seven years of daily prices for every company at once.</p>
-        <ol className="steps">
-          <li>
-            <h3>It reads the last 60 days</h3>
-            <p>For the chosen company it looks at how much the price moved each day, next to how the whole market moved. Moves are measured relative to how jumpy the stock usually is, so a calm utility and a volatile chip maker are read the same way.</p>
-          </li>
-          <li>
-            <h3>It draws a range for every day ahead</h3>
-            <p>For each of the next 60 trading days it gives a low and a high. The real price should land between them about 8 times in 10. The range is wider for jumpy stocks and in nervous markets.</p>
-          </li>
-          <li>
-            <h3>It was checked on months it never saw</h3>
-            <p>It learned from 2010 to 2015, was tuned on early 2016, and was then tested once on July to December 2016, next to a simple rule. Only after that test was it retrained on everything for the forecasts above.</p>
-          </li>
-        </ol>
-        <div className="method-foot">
-          <p>Prices are corrected for stock splits, so Apple’s 7-for-1 split in 2014 no longer looks like a crash. Every forecast was made once and saved with the site, which is why it opens instantly and needs no server.</p>
-          <p className="credit">Data: daily S&amp;P 500 prices from the public NYSE dataset on Kaggle, 2010 to 2016. Details in the <a href={`${REPO}/tree/main/docs`} target="_blank" rel="noreferrer">project docs</a>.</p>
-        </div>
-      </section>
+              )
+            })()}
+            <div className="method-foot">
+              <p>Charts use Lightweight Charts, the open-source library from TradingView. Indicators are worked out in your browser with the same formulas as the API, so you can switch them on and off instantly.</p>
+              <p className="credit">Prices from Yahoo Finance via OpenBB, for learning use. Company list from Wikipedia. Details in the <a href={`${REPO}/tree/main/docs`} target="_blank" rel="noreferrer">project docs</a>.</p>
+            </div>
+          </section>
+        </main>
+      )}
 
       <footer className="foot">
         <div className="foot-top">
           <div>
             <p className="brand"><Logo /><span>TrendLens</span></p>
-            <p className="foot-tag">Price ranges with an honest track record. The code is public.</p>
+            <p className="foot-tag">Charts, a screener and price ranges with an honest track record. The code is public.</p>
           </div>
-          <div className="foot-cta">
-            <a className="btn" href="#forecast" onClick={go('forecast')}>Pick a company</a>
-          </div>
+          <div className="foot-cta"><a className="btn" href={href({ page: 'chart', symbol: lastSym })}>Open the chart</a></div>
         </div>
         <div className="foot-cols">
           <nav aria-label="Use it">
             <h3>Use it</h3>
-            <a href="#forecast" onClick={go('forecast')}>Forecast a company</a>
-            <a href="#forecast" onClick={e => { setMode('back'); go('forecast')(e) }}>Check it on the past</a>
+            <a href="#/">Market overview</a>
+            <a href={href({ page: 'chart', symbol: lastSym })}>Chart a company</a>
+            <a href="#/screener">Screen stocks</a>
           </nav>
           <nav aria-label="Understand it">
             <h3>Understand it</h3>
@@ -229,12 +200,12 @@ export default function App() {
           <nav aria-label="Project">
             <h3>Project</h3>
             <a href={REPO} target="_blank" rel="noreferrer">Source code ↗<span className="sr"> (opens in a new tab)</span></a>
-            <a href={`${REPO}/tree/main/docs`} target="_blank" rel="noreferrer">Documentation ↗<span className="sr"> (opens in a new tab)</span></a>
+            <a href={`${REPO}/blob/main/docs/API.md`} target="_blank" rel="noreferrer">API ↗<span className="sr"> (opens in a new tab)</span></a>
             <a href="https://github.com/SAAD-MOMIN-37" target="_blank" rel="noreferrer">Built by Saad Momin ↗<span className="sr"> (opens in a new tab)</span></a>
           </nav>
         </div>
         <div className="foot-note">
-          <p>© {new Date().getFullYear()} Saad Momin. For learning only, not financial advice.</p>
+          <p>© {new Date().getFullYear()} Saad Momin. {meta && <>Data to {longDate(meta.data_end)}. </>}For learning only, not financial advice.</p>
           <button className="totop" onClick={() => scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })}>Back to top</button>
         </div>
       </footer>
