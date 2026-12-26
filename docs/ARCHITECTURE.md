@@ -88,11 +88,13 @@ forecasts on the site. "Check it on the past" uses the held-out copy, which neve
 | `backend/scripts/export_static.py` | Writes `index.json` (screener), `c/<TICKER>.json` (two years of candles and the range), `i/<TICKER>.json` (one-minute bars for the last day, five-minute bars for five days), `overview.json`, `report.json`, `meta.json`. |
 | `frontend/src` | Markets page, chart workspace, heatmap, screener, accuracy and method sections. |
 | `frontend/src/lib/levels.ts`, `rules.ts`, `practice.ts`, `alerts.ts` | Levels and gaps, the rule test, the practice account and price alerts. They run in the browser on the same files as the chart. Tested by `frontend/tests/lib.test.ts`. |
+| `frontend/src/lib/book.ts`, `live.ts` | The live order book: a full copy from Binance, then its changes in order, with a new copy after any missed change and every minute. One column a second is kept for 30 minutes, in memory only. |
 | `frontend/src/lib/theme.ts` | The light and dark themes, including the chart's colours. |
 
 ## Security
 
-The site is static and calls no outside APIs. `frontend/public/_headers` sets a strict Content Security Policy
-(`default-src 'self'`), `frame-ancestors 'none'` and `nosniff`. The watchlist, drawings, practice account, alerts and chart settings stay in the browser's
+The site is static. Only the Live page calls an outside service: Binance's public market feed, straight from the
+visitor's browser and without a key. `frontend/public/_headers` sets a strict Content Security Policy (`default-src 'self'`,
+with Binance's two feed addresses as the only other places the page may connect to), `frame-ancestors 'none'` and `nosniff`. The watchlist, drawings, practice account, alerts and chart settings stay in the browser's
 local storage. The API allows only `GET`. The Cloudflare token lives only in GitHub Actions secrets, and gitleaks runs
 before every commit and push.

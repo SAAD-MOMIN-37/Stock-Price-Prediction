@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { check } from '../src/lib/alerts'
+import { Book, niceStep } from '../src/lib/book'
 import { findGaps, findLevels } from '../src/lib/levels'
 import { blank, place, problem, STAKE } from '../src/lib/practice'
 import { COST, RULES, testRule, wants, WARM_UP } from '../src/lib/rules'
@@ -67,4 +68,35 @@ test('an alert fires once, on the right side of its price', () => {
   assert.equal(hit[0].hit?.p, 11)
   assert.equal(hit[1].hit, undefined)
   assert.equal(check(hit, row(12)), hit)
+})
+
+test('the order book follows its changes and notices a missed one', () => {
+  const b = new Book(), d = (U: number, u: number, pu: number, bid: [string, string][]) => ({ U, u, pu, b: bid, a: [] })
+  b.push(d(8, 10, 7, [['99', '9']]))          // older than the copy: ignored
+  b.push(d(11, 13, 10, [['99', '4']]))        // spans the copy: applied
+  assert.ok(b.reset({ lastUpdateId: 12, bids: [['99', '1'], ['98', '2']], asks: [['101', '3']] }))
+  assert.equal(b.bids.get(99), 4)
+  assert.ok(b.push(d(14, 15, 13, [['98', '0'], ['99.5', '1']])))
+  assert.equal(b.bids.has(98), false)
+  assert.deepEqual(b.best(), { bid: 99.5, ask: 101 })
+  assert.deepEqual([...b.bins(1).size], [0, 5, 0, 3])
+  assert.equal(b.push(d(20, 21, 19, [])), false)
+  assert.equal(b.ready, false)
+})
+
+test('a copy older than the changes still held is refused', () => {
+  const b = new Book()
+  b.push({ U: 20, u: 22, pu: 19, b: [], a: [] })
+  assert.equal(b.reset({ lastUpdateId: 5, bids: [['1', '1']], asks: [['2', '1']] }), false)
+})
+
+test('price steps are round', () => { assert.equal(niceStep(30, 130), 0.5); assert.equal(niceStep(100, 100), 1) })
+
+test('a copy newer than every change so far does not count as a missed change', () => {
+  const b = new Book(), d = (U: number, u: number, pu: number) => ({ U, u, pu, b: [] as [string, string][], a: [] as [string, string][] })
+  b.push(d(1, 5, 0))
+  assert.ok(b.reset({ lastUpdateId: 8, bids: [['1', '1']], asks: [['2', '1']] }))
+  assert.ok(b.push(d(6, 10, 5)))
+  assert.ok(b.push(d(11, 12, 10)))
+  assert.equal(b.push(d(20, 22, 19)), false)
 })

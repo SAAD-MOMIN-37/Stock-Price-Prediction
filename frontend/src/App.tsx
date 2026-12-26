@@ -3,6 +3,7 @@ import Accuracy from './components/Accuracy'
 import Heatmap from './components/Heatmap'
 import HeroFan from './components/HeroFan'
 import Market from './components/Market'
+import Live from './components/Live'
 import Palette, { type Action } from './components/Palette'
 import Screener, { type Filters } from './components/Screener'
 import Workspace from './components/Workspace'
@@ -71,7 +72,7 @@ export default function App() {
   useEffect(() => {
     if (route.page === 'chart') { setLastSym(route.symbol); localStorage.setItem('tl.last', route.symbol) }
     scrollTo({ top: 0 })
-    document.title = route.page === 'chart' ? `${route.symbol} chart and 60-day range · TrendLens` : route.page === 'screener' ? 'Stock screener · TrendLens' : route.page === 'heatmap' ? 'Market heatmap · TrendLens' : 'TrendLens: US stock charts, screener and price ranges'
+    document.title = route.page === 'chart' ? `${route.symbol} chart and 60-day range · TrendLens` : route.page === 'screener' ? 'Stock screener · TrendLens' : route.page === 'live' ? 'Live gold and crypto order book · TrendLens' : route.page === 'heatmap' ? 'Market heatmap · TrendLens' : 'TrendLens: US stock charts, screener and price ranges'
   }, [route.page, route.page === 'chart' ? route.symbol : ''])
   useEffect(() => {
     const on = () => setScrolled(scrollY > 8)
@@ -91,6 +92,7 @@ export default function App() {
     { label: 'Markets', hint: 'Sectors, biggest moves and accuracy', run: () => { location.hash = '#/' } },
     { label: 'Heatmap', hint: 'Every big company at once', run: () => { location.hash = '#/heatmap' } },
     { label: 'Screener', hint: 'Filter stocks by price, trend and risk', run: () => { location.hash = '#/screener' } },
+    { label: 'Live order book', hint: 'Gold, silver and crypto orders as they arrive', run: () => { location.hash = '#/live' } },
     { label: theme === 'paper' ? 'Dark theme' : 'Light theme', hint: 'Change the colours', run: flip },
   ], [theme, flip])
   const rang = alerts.list.filter(a => a.hit && !a.seen)
@@ -106,6 +108,7 @@ export default function App() {
             <a href={href({ page: 'chart', symbol: lastSym })} aria-current={route.page === 'chart' ? 'page' : undefined}>Chart</a>
             <a href="#/heatmap" aria-current={route.page === 'heatmap' ? 'page' : undefined}>Heatmap</a>
             <a href="#/screener" aria-current={route.page === 'screener' ? 'page' : undefined}>Screener</a>
+            <a href="#/live" aria-current={route.page === 'live' ? 'page' : undefined}>Live</a>
             <a href="#accuracy" onClick={go('accuracy')}>Accuracy</a>
           </nav>
           <button className="find" onClick={() => setFind(true)} aria-keyshortcuts="Control+K">
@@ -128,6 +131,7 @@ export default function App() {
       {error && <p className="error top-err" role="alert">{error}</p>}
 
       {route.page === 'chart' && <Workspace meta={meta} rows={rows} symbol={route.symbol} onOpen={open} watch={watch} theme={theme} alerts={alerts} practice={practice} />}
+      {route.page === 'live' && <Live symbol={route.symbol} theme={theme} />}
       {route.page === 'screener' && (
         <main id="main">{rows.length ? <Screener key={seed.n} initial={seed.f} rows={rows} watch={watch} onOpen={open} /> : <p className="wait pad">Loading the screener…</p>}</main>
       )}

@@ -64,6 +64,7 @@ Every claim about that range is tested on months the model never saw, next to a 
 | **Test a rule** | Four simple buy-and-sell rules on past daily prices, with costs, next to just owning the stock. Every trade is marked on the chart. |
 | **Practise with pretend money** | A $100,000 practice account at the site's real prices, with a journal of every trade. Saved in your browser; no real orders. |
 | **Set a price alert** | A note on the page when a price is reached. Checked while TrendLens is open. |
+| **Watch a live order book** | Gold, silver, Bitcoin, Ethereum and Solana: where orders are waiting, second by second, with the biggest trades and who is buying or selling in a hurry. From Binance's free public feed. |
 | **Replay a day** | Hide the later candles and play the day forward one candle at a time, or drag to any moment. |
 | **See the whole market at once** | A heatmap of the S&P 500 or the 1,000 biggest companies, sized by company value or money traded and coloured by the change over a day to a year, or by the model's risk. Zoom into a sector, find a company, or switch to colours that work with red-green colour blindness. |
 | **Screen 3,600+ companies** | Filter by sector, price, recent change, RSI, the 200-day average, volume, distance from the 52-week high and the model's likely swing, for every company or only the S&P 500. Five ready-made screens. |
@@ -92,6 +93,17 @@ volatility, RSI, average volume, the model's risk rank and the position against 
 A rule decides at one day's close and trades at the next day's open, and pays 0.1% each way. It is tested on about a
 year of one stock, which is far too little to prove that it works, and the panel says so. Levels and gaps describe the
 past; they have not been tested as signals.
+
+### Live order book
+
+<p align="center">
+  <img src="docs/images/live.png" alt="Live Bitcoin order book in the dark theme: bright bands where many orders wait, the price line running between them, circles for big trades and a panel with the last minute's buying and selling" width="100%">
+</p>
+
+Your browser connects straight to Binance's public feed for this page only, so Binance can see your IP address and
+TrendLens stores nothing. The picture starts when you open the page and covers the nearest 1,000 prices on each side.
+These are perpetual contracts on one exchange, not the whole market, and Binance is blocked in some countries. US stocks
+have no live order book here: that data is not free.
 
 ### Minute candles
 
