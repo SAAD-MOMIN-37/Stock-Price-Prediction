@@ -271,3 +271,8 @@ TrendLens/
 - **Company list:** Wikipedia, "List of S&P 500 companies".
 - **Charts:** [Lightweight Charts](https://github.com/tradingview/lightweight-charts) by TradingView, Apache 2.0.
 - **Built by** [Saad Momin](https://github.com/SAAD-MOMIN-37).
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE). Prices belong to Yahoo Finance and are downloaded for personal
+and learning use, so no price data is kept in this repository.
