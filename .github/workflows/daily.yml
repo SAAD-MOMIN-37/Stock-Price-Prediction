@@ -108,4 +108,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::warning::CLOUDFLARE_API_TOKEN is not set, skipping deploy"; exit 0; fi
-          npx --yes wrangler@4 pages deploy dist --project-name saad-stock-forecast --branch main --commit-dirty=true
+          # An exact version: this step holds the deploy token, so a new release must not run here unreviewed.
+          npx --yes wrangler@4.177.0 pages deploy dist --project-name saad-stock-forecast --branch main --commit-dirty=true
