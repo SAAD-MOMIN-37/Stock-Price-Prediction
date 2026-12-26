@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="TrendLens: likely price ranges for S&amp;P 500 stocks">
+  <defs>
+    <pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#CFE0CB" stroke-width="1"/></pattern>
+    <pattern id="G" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#g)"/><path d="M100 0H0V100" fill="none" stroke="#A9C7A4" stroke-width="1.4"/></pattern>
+  </defs>
+  <rect width="1200" height="300" fill="#EEF3EB"/>
+  <rect x="640" y="30" width="530" height="240" fill="url(#G)" stroke="#A9C7A4" stroke-width="1.5" rx="6"/>
+  <path d="M900 152 L1160 62 L1160 246 Z" fill="#2E5AD1" fill-opacity=".14"/>
+  <path d="M660 190 L690 176 L715 186 L742 160 L770 168 L796 140 L822 150 L850 128 L876 142 L900 152" fill="none" stroke="#17233E" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M900 152 H1160" stroke="#2E5AD1" stroke-width="3"/>
+  <circle cx="900" cy="152" r="6" fill="#F8FBF6" stroke="#17233E" stroke-width="2.5"/>
+  <g transform="translate(60 92)">
+    <circle cx="26" cy="26" r="20" fill="#F8FBF6" stroke="#17233E" stroke-width="4"/>
+    <path d="M15 33l8-8 6 6 9-11" fill="none" stroke="#2E5AD1" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M41 41l12 12" stroke="#17233E" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <text x="138" y="140" font-family="Archivo, Arial Narrow, sans-serif" font-weight="800" font-size="64" fill="#17233E" letter-spacing="-1">TrendLens</text>
+  <text x="62" y="200" font-family="Archivo, Arial, sans-serif" font-size="23" fill="#55627A">Charts, a screener and likely 60-day ranges</text>
+  <text x="62" y="232" font-family="Archivo, Arial, sans-serif" font-size="23" fill="#55627A">for 502 S&amp;P 500 stocks, tested on unseen months.</text>
+</svg>

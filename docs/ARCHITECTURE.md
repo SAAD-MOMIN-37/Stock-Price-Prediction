@@ -1,0 +1,83 @@
+# Architecture
+
+TrendLens is a static website rebuilt on a schedule. Training and serving share one file of data preparation code
+(`backend/app/features.py`), so the model always sees inputs prepared the same way.
+
+```mermaid
+flowchart LR
+  subgraph sources [Sources]
+    W[Wikipedia<br/>S&P 500 list]
+    Y[Yahoo Finance<br/>via OpenBB]
+  end
+  W --> P[pipeline/fetch.py]
+  Y --> P
+  P --> D[(backend/data<br/>prices.parquet, 2010 to today)]
+  D --> T[training/train.py<br/>GRU, LSTM, TCN, Transformer<br/>compared on validation]
+  T --> M[(trendlens.onnx<br/>calibration, report, backtest)]
+  D --> API[FastAPI + onnxruntime]
+  M --> API
+  API --> EXP[export_static.py]
+  EXP --> J[(site JSON)]
+  J --> WEB[React + Lightweight Charts<br/>Cloudflare Pages]
+```
+
+## Schedules
+
+| Workflow | When | What it does |
+|---|---|---|
+| `daily.yml` (Prices and deploy) | Every 30 minutes, 9:30 to 16:15 New York, and 22:30 UTC on weekdays; on every push to `main` | Downloads the last 10 days of prices and merges them into the cached history, runs the tests, rebuilds the site data with the saved model and deploys. During trading hours the last candle is today's price so far. |
+| `retrain.yml` (Weekly retrain) | Saturday 06:00 UTC | Retrains the chosen architecture on all history up to Friday's close, recalibrates, re-scores on the latest six months, checks the result against limits, commits the model and deploys. |
+| `secrets.yml` | Every push and pull request | gitleaks over the full history. |
+
+"Real time" here means about 15 minutes delayed, refreshed every half hour: Yahoo's daily bar for today while the
+market is open. The model works on daily bars, so a new forecast during the day uses today's price so far as the last
+close.
+
+## Why it is built this way
+
+| Decision | Reason |
+|---|---|
+| Predict a **range**, not one price | Daily stock moves are close to random. A range that holds about 8 times in 10 is honest and useful; a single number is not. |
+| Predict **returns**, not prices | Returns look alike for every company and every year, so one model serves all of them and a price it has never seen cannot break it. |
+| Divide moves by the stock's own **volatility** | A 2% day is huge for a utility and quiet for a chip maker. |
+| Add the **market average** as a second input | Most stocks move with the market. |
+| **Compare** four architectures | GRU, LSTM, a dilated temporal convolution and a small Transformer are trained on the same windows. The lowest validation loss wins; the test months are not used to choose. |
+| **Calibrate** on 12 months | A second step stretches the range so it holds 8 times in 10 on the validation months. Six months proved too short: a volatile half-year made the ranges too wide afterwards. |
+| **ONNX** for serving | The API and the daily job need only onnxruntime, not PyTorch. |
+| **Static** site | Every forecast is computed by the scheduled job and shipped as JSON. No server, no keys in the browser, nothing to leak. |
+
+## Time split (counted back from the last day in the data)
+
+```mermaid
+gantt
+  dateFormat YYYY-MM-DD
+  axisFormat %Y
+  section Data
+  Training (windows that end before validation) :2010-01-04, 2025-06-24
+  Validation, picks the model and the calibration :2025-06-24, 2026-06-24
+  Test, scored once                                :2026-06-24, 2026-12-24
+```
+
+A forecast belongs to a period only if its whole 60-day window sits inside it, so no future price leaks into training.
+After the test score is recorded the same recipe is trained on every complete window; that live model makes the
+forecasts on the site. "Check it on the past" uses the held-out copy, which never saw anything after its forecast date.
+
+## Files
+
+| Path | What it does |
+|---|---|
+| `backend/pipeline/fetch.py` | Company list and daily prices; merges recent days; records whether today's bar is still trading. |
+| `backend/app/features.py` | Returns, market average, model inputs, calibration and decoding to prices. Used by training and serving. |
+| `backend/app/indicators.py` | SMA, EMA, RSI, MACD, Bollinger Bands and the screener statistics. Mirrored in `frontend/src/lib/indicators.ts`. |
+| `training/train.py` | Builds the split, compares architectures, trains, calibrates, scores, exports ONNX and the JSON reports. `--quick` skips the comparison. |
+| `backend/app/forecaster.py` | Loads the model and prices once; screener rows, ranges and the sector overview. |
+| `backend/app/router.py` | `/predict`, `/backtest`, `/report`, `/screener`, `/indicators`, `/compare`, `/overview`, `/search`, `/companies`. |
+| `backend/scripts/export_static.py` | Writes `index.json` (screener), `c/<TICKER>.json` (two years of candles and the range), `overview.json`, `report.json`, `meta.json`. |
+| `frontend/src` | Markets page, chart workspace, screener, accuracy and method sections. |
+
+## Security
+
+The site is static and calls no outside APIs. `frontend/public/_headers` sets a strict Content Security Policy
+(`default-src 'self'`), `frame-ancestors 'none'` and `nosniff`. The watchlist and chart settings stay in the browser's
+local storage. The API allows only `GET`. The Cloudflare token lives only in GitHub Actions secrets, and gitleaks runs
+before every commit and push.

@@ -1,0 +1,275 @@
+{
+ "forecasts": 34543,
+ "companies": 502,
+ "origins": [
+  "2026-06-24",
+  "2026-09-30"
+ ],
+ "model_error": 0.08557622683268976,
+ "no_change_error": 0.08557622683268976,
+ "inside_range": 0.8821917609935442,
+ "range_width": 0.30833815889027305,
+ "range_score": 0.40008672744088253,
+ "by_horizon": {
+  "1": {
+   "model_error": 0.01647277277815076,
+   "no_change_error": 0.01647277277815076,
+   "inside_range": 0.8203977651043627,
+   "range_width": 0.04901622674247065,
+   "direction_right": 0.5174999276264366,
+   "range_score": 0.08094515979420665
+  },
+  "5": {
+   "model_error": 0.03611318410668474,
+   "no_change_error": 0.03611318410668474,
+   "inside_range": 0.8480444663173436,
+   "range_width": 0.11525022644624207,
+   "direction_right": 0.5270821874185797,
+   "range_score": 0.17549016940355253
+  },
+  "10": {
+   "model_error": 0.05045179273691174,
+   "no_change_error": 0.05045179273691174,
+   "inside_range": 0.864979880149379,
+   "range_width": 0.1702939486343978,
+   "direction_right": 0.537561879396694,
+   "range_score": 0.2411351647385256
+  },
+  "20": {
+   "model_error": 0.07382716349494559,
+   "no_change_error": 0.07382716349494559,
+   "inside_range": 0.8710013606229916,
+   "range_width": 0.25207740655460487,
+   "direction_right": 0.5223923805112468,
+   "range_score": 0.34514497604003386
+  },
+  "30": {
+   "model_error": 0.09215719596165745,
+   "no_change_error": 0.09215719596165745,
+   "inside_range": 0.870277624989144,
+   "range_width": 0.3156329486302436,
+   "direction_right": 0.520163274758996,
+   "range_score": 0.429211389452727
+  },
+  "40": {
+   "model_error": 0.10534165488471926,
+   "no_change_error": 0.10534165488471926,
+   "inside_range": 0.885765567553484,
+   "range_width": 0.3709408354313531,
+   "direction_right": 0.5300350288046782,
+   "range_score": 0.485131412901528
+  },
+  "50": {
+   "model_error": 0.1147351001487568,
+   "no_change_error": 0.1147351001487568,
+   "inside_range": 0.9148307906088065,
+   "range_width": 0.42461412237269314,
+   "direction_right": 0.5254320701734071,
+   "range_score": 0.5338739823300631
+  },
+  "60": {
+   "model_error": 0.12235012973595023,
+   "no_change_error": 0.12235012973595023,
+   "inside_range": 0.9315635584633645,
+   "range_width": 0.4689499131941881,
+   "direction_right": 0.5198158816547491,
+   "range_score": 0.5793214260847953
+  }
+ },
+ "simple_rule": {
+  "inside_range": 0.8647207827924616,
+  "range_width": 0.2906489960238505,
+  "range_score": 0.4050238890105235,
+  "by_horizon": {
+   "1": {
+    "inside_range": 0.8272877283385924,
+    "range_width": 0.04929962711644843,
+    "range_score": 0.08040300648479215
+   },
+   "5": {
+    "inside_range": 0.842051935269085,
+    "range_width": 0.1131684985427097,
+    "range_score": 0.1750227075375718
+   },
+   "10": {
+    "inside_range": 0.8542975421937875,
+    "range_width": 0.16564360472734158,
+    "range_score": 0.2428120390101375
+   },
+   "20": {
+    "inside_range": 0.8549344295515734,
+    "range_width": 0.24501507092301325,
+    "range_score": 0.3486513803528333
+   },
+   "30": {
+    "inside_range": 0.8454679674608458,
+    "range_width": 0.3013904208517398,
+    "range_score": 0.4343904519260049
+   },
+   "40": {
+    "inside_range": 0.8626928755464204,
+    "range_width": 0.3566604450348902,
+    "range_score": 0.4935559884892515
+   },
+   "50": {
+    "inside_range": 0.8936687606751006,
+    "range_width": 0.40606250014549683,
+    "range_score": 0.5411743635359842
+   },
+   "60": {
+    "inside_range": 0.9140781055496049,
+    "range_width": 0.4513751931962227,
+    "range_score": 0.5886606150241976
+   }
+  }
+ },
+ "architecture": "lstm-large-slow+transformer-medium+lstm-small",
+ "selection": {
+  "lstm-large-slow": {
+   "val_loss": 0.27374,
+   "epochs": 1,
+   "params": 839604
+  },
+  "transformer-medium": {
+   "val_loss": 0.27459,
+   "epochs": 1,
+   "params": 518068
+  },
+  "lstm-wide": {
+   "val_loss": 0.27469,
+   "epochs": 1,
+   "params": 905140
+  },
+  "lstm-small": {
+   "val_loss": 0.27486,
+   "epochs": 1,
+   "params": 184500
+  },
+  "transformer-small-slow": {
+   "val_loss": 0.27564,
+   "epochs": 1,
+   "params": 150772
+  },
+  "transformer-large": {
+   "val_loss": 0.27608,
+   "epochs": 1,
+   "params": 913716
+  },
+  "transformer-xl-slow": {
+   "val_loss": 0.27609,
+   "epochs": 1,
+   "params": 1542644
+  },
+  "transformer-small": {
+   "val_loss": 0.27879,
+   "epochs": 2,
+   "params": 150772
+  },
+  "tcn-large": {
+   "val_loss": 0.28017,
+   "epochs": 1,
+   "params": 408628
+  },
+  "tcn-small": {
+   "val_loss": 0.28092,
+   "epochs": 2,
+   "params": 141748
+  },
+  "gru-small": {
+   "val_loss": 0.28657,
+   "epochs": 1,
+   "params": 156276
+  },
+  "gru-large-slow": {
+   "val_loss": 0.28832,
+   "epochs": 2,
+   "params": 653748
+  },
+  "gru-large": {
+   "val_loss": 0.28869,
+   "epochs": 1,
+   "params": 653748
+  },
+  "lstm-large": {
+   "val_loss": 0.29239,
+   "epochs": 1,
+   "params": 839604
+  },
+  "_ensemble": {
+   "val_loss": 0.27289,
+   "members": [
+    "lstm-large-slow",
+    "transformer-medium",
+    "lstm-small"
+   ],
+   "simple_rule": 0.27344
+  }
+ },
+ "config": {
+  "members": [
+   {
+    "name": "lstm-large-slow",
+    "arch": "lstm",
+    "hidden": 192,
+    "layers": 3,
+    "lr": 0.001,
+    "epochs": 1
+   },
+   {
+    "name": "transformer-medium",
+    "arch": "transformer",
+    "d": 128,
+    "layers": 3,
+    "heads": 8,
+    "ff": 256,
+    "epochs": 1
+   },
+   {
+    "name": "lstm-small",
+    "arch": "lstm",
+    "hidden": 96,
+    "layers": 2,
+    "epochs": 1
+   }
+  ],
+  "val_loss": 0.27289,
+  "single_best": "lstm-large-slow",
+  "single_best_loss": 0.27374,
+  "simple_rule_loss": 0.27344,
+  "val_window": [
+   "2025-06-24",
+   "2026-06-24"
+  ]
+ },
+ "epochs": 1,
+ "trained_on": [
+  "2010-01-04",
+  "2026-12-24"
+ ],
+ "val_window": [
+  "2025-06-24",
+  "2026-06-24"
+ ],
+ "test_window": [
+  "2026-06-24",
+  "2026-12-24"
+ ],
+ "lookback": 60,
+ "horizon": 60,
+ "quantiles": [
+  0.1,
+  0.5,
+  0.9
+ ],
+ "train_forecasts": 584307,
+ "val_forecasts": 95353,
+ "data_end": "2026-12-24",
+ "before_calibration": {
+  "model_error": 0.09027897501495902,
+  "no_change_error": 0.08557622683268976,
+  "inside_range": 0.8324166015304596
+ },
+ "calibration": {
+  "shrink": 0.0
+ }
+}

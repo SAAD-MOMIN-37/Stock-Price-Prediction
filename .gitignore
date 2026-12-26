@@ -27,3 +27,25 @@ Thumbs.db
 *.log
 
 plan_md
+# Market data downloaded by backend/pipeline (rebuilt daily in CI)
+backend/data/
+
+# Site data, rebuilt from backend/data by the daily workflow
+frontend/public/data/
+
+# Local tooling (editor, assistant and browser-automation settings stay on the machine)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.cursor/
+.cursorrules
+.windsurf/
+.aider*
+.codex/
+.gemini/
+.mcp.json
+.playwright-mcp/
+.repowise/
+.superpowers/
+.github/copilot-instructions.md

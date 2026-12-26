@@ -1,41 +1,38 @@
-"""Stock Price Prediction FastAPI App"""
+"""TrendLens API: 60-day price ranges for S&P 500 companies."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .service import load_models
-from . import service
+from fastapi.staticfiles import StaticFiles
+
+from .config import settings
+from .forecaster import Forecaster
 from .router import router
 
-app = FastAPI(
-    title="Stock Price Prediction API",
-    description="Stock price prediction using GRU + LSTM neural network",
-    version="1.0.0",
-)
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.forecaster = Forecaster(settings.models_dir, settings.data_dir)
+    logging.getLogger(__name__).info("Loaded %d companies", len(app.state.forecaster.companies))
+    yield
+
+
+app = FastAPI(title="TrendLens API", version="4.0.0", description="Daily S&P 500 prices with a screener, indicators and 60-day price ranges.", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow_methods=["GET"], allow_headers=["Content-Type"])
 app.include_router(router)
 
 
-@app.on_event("startup")
-async def startup_event():
-    load_models()
-    print("Stock model loaded successfully")
+@app.get("/health", tags=["Health"])
+def health() -> dict:
+    fc = getattr(app.state, "forecaster", None)
+    return {"status": "ok", "model_loaded": fc is not None, "companies": len(fc.companies) if fc else 0}
 
 
-@app.get("/")
-async def root():
-    return {"message": "Stock Price Prediction API", "status": "running", "model_loaded": service.model is not None}
-
-
-@app.get("/health")
-async def health():
-    return {
-        "status": "healthy",
-        "model_loaded": service.model is not None,
-    }
+if settings.frontend_dist.is_dir():
+    app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True), name="frontend")

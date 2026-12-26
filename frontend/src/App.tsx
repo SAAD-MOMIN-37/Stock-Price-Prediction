@@ -1,795 +1,214 @@
-import { useState } from 'react'
-import {
-  predictStock,
-  searchStocks,
-  getCompanies,
-  StockPrediction,
-} from './api/stock'
-import './App.css'
+import { useCallback, useEffect, useState } from 'react'
+import Accuracy from './components/Accuracy'
+import HeroFan from './components/HeroFan'
+import Market from './components/Market'
+import Screener, { type Filters } from './components/Screener'
+import Workspace from './components/Workspace'
+import { loadMeta, loadOverview, loadReport, loadRows, loadSeries, type Meta, type Overview, type Report, type Row, type Series } from './lib/data'
+import { longDate, nyTime } from './lib/format'
+import { href, useRoute } from './lib/route'
+import { useWatchlist } from './lib/watchlist'
 
-function App() {
-  const [symbol, setSymbol] = useState('AAPL')
-  const [days, setDays] = useState(30)
-  const [result, setResult] = useState<StockPrediction | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [searchResults, setSearchResults] = useState<any[] | null>(null)
+const REPO = 'https://github.com/SAAD-MOMIN-37/TrendLens'
+const ARCH_NAMES: Record<string, string> = { gru: 'GRU', lstm: 'LSTM', tcn: 'Temporal convolution', transformer: 'Transformer' }
+const SIZE: Record<string, string> = { small: 'small', large: 'large', medium: 'medium', wide: 'wide', xl: 'extra large' }
+/** "lstm-large-slow" -> "LSTM, large, slower learning" */
+const modelName = (k: string) => {
+  const [arch, ...rest] = k.split('-')
+  const bits = rest.map(r => r === 'slow' ? 'slower learning' : SIZE[r] ?? r)
+  return [ARCH_NAMES[arch] ?? arch, ...bits].join(', ')
+}
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  const handlePredict = async () => {
-    if (!symbol.trim()) return
-
-    setLoading(true)
-    setError(null)
-    setSearchResults(null)
-
-    try {
-      const res = await predictStock(
-        symbol.toUpperCase(),
-        days
-      )
-
-      setResult(res.data)
-    } catch (err: any) {
-      console.error('Prediction error:', err)
-
-      setError(
-        err?.response?.data?.detail ||
-        err?.message ||
-        'Prediction failed'
-      )
-
-      setResult(null)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleSearch = async () => {
-    if (!symbol.trim()) return
-
-    setLoading(true)
-    setError(null)
-
-    try {
-      const res = await searchStocks(
-        symbol.toUpperCase(),
-        20
-      )
-
-      setSearchResults(res.data.results)
-    } catch (err: any) {
-      console.error('Search error:', err)
-
-      setError(
-        err?.response?.data?.detail ||
-        err?.message ||
-        'Search failed'
-      )
-
-      setSearchResults(null)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleListCompanies = async () => {
-    setLoading(true)
-    setError(null)
-
-    try {
-      const res = await getCompanies(50)
-
-      setSearchResults(
-        res.data.companies.map((company: string) => ({
-          symbol: company,
-          name: '',
-        }))
-      )
-    } catch (err: any) {
-      console.error('Companies error:', err)
-
-      setError(
-        err?.response?.data?.detail ||
-        err?.message ||
-        'Failed to load companies'
-      )
-
-      setSearchResults(null)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const isPositive = result
-    ? result.change > 0
-    : false
-
+function Logo() {
   return (
-    <div className="app">
-
-      {/* =====================================================
-          HEADER
-          ===================================================== */}
-
-      <header className="app-header">
-
-        <div className="brand-mark">
-          ↗
-        </div>
-
-        <div className="eyebrow">
-          AI MARKET INTELLIGENCE
-        </div>
-
-        <h1>
-          Stock Price Prediction
-        </h1>
-
-        <p>
-          Neural-network based forecasting powered by GRU + LSTM
-        </p>
-
-      </header>
-
-
-      <main className="app-main">
-
-        {/* =====================================================
-            CONTROL PANEL
-            ===================================================== */}
-
-        <section className="glass-card control-panel">
-
-          <div className="section-top">
-
-            <div>
-
-              <span className="section-kicker">
-                FORECAST CONFIGURATION
-              </span>
-
-              <h2>
-                Configure Prediction
-              </h2>
-
-            </div>
-
-            <span className="status-dot">
-              MODEL READY
-            </span>
-
-          </div>
-
-
-          <div className="input-grid">
-
-            {/* Stock Symbol */}
-
-            <div className="input-group">
-
-              <label htmlFor="symbol">
-                Stock Symbol
-              </label>
-
-              <div className="input-shell">
-
-                <span className="input-prefix">
-                  $
-                </span>
-
-                <input
-                  id="symbol"
-                  type="text"
-                  value={symbol}
-                  onChange={(e) =>
-                    setSymbol(
-                      e.target.value.toUpperCase()
-                    )
-                  }
-                  placeholder="AAPL"
-                  disabled={loading}
-                />
-
-              </div>
-
-            </div>
-
-
-            {/* Forecast Horizon */}
-
-            <div className="input-group">
-
-              <label htmlFor="days">
-                Forecast Horizon
-              </label>
-
-              <div className="input-shell">
-
-                <input
-                  id="days"
-                  type="number"
-                  value={days}
-                  onChange={(e) =>
-                    setDays(
-                      parseInt(e.target.value) || 1
-                    )
-                  }
-                  min={1}
-                  max={60}
-                  disabled={loading}
-                />
-
-                <span className="input-suffix">
-                  days
-                </span>
-
-              </div>
-
-            </div>
-
-          </div>
-
-
-          {/* Actions */}
-
-          <div className="action-row">
-
-            <button
-              className="btn-primary"
-              onClick={handlePredict}
-              disabled={loading}
-            >
-
-              {loading ? (
-                <>
-                  <span className="spinner" />
-                  Predicting...
-                </>
-              ) : (
-                <>
-                  Predict Price
-                  <span>→</span>
-                </>
-              )}
-
-            </button>
-
-
-            <button
-              className="btn-secondary"
-              onClick={handleSearch}
-              disabled={loading}
-            >
-              Search
-            </button>
-
-
-            <button
-              className="btn-secondary"
-              onClick={handleListCompanies}
-              disabled={loading}
-            >
-              Companies
-            </button>
-
-          </div>
-
-        </section>
-
-
-        {/* =====================================================
-            ERROR
-            ===================================================== */}
-
-        {error && (
-          <div className="error-box">
-
-            <span>
-              !
-            </span>
-
-            <p>
-              {error}
-            </p>
-
-          </div>
-        )}
-
-
-        {/* =====================================================
-            SEARCH RESULTS
-            ===================================================== */}
-
-        {searchResults && (
-          <section className="glass-card results-list">
-
-            <div className="section-heading">
-
-              <div>
-
-                <span className="section-kicker">
-                  MARKET SEARCH
-                </span>
-
-                <h2>
-                  Available Stocks
-                </h2>
-
-              </div>
-
-              <span className="result-count">
-                {searchResults.length} results
-              </span>
-
-            </div>
-
-
-            <ul>
-
-              {searchResults.map(
-                (item, index) => (
-
-                  <li key={index}>
-
-                    <span className="stock-symbol">
-                      {item.symbol}
-                    </span>
-
-                    {item.name && (
-                      <span className="stock-company">
-                        {item.name}
-                      </span>
-                    )}
-
-                  </li>
-
-                )
-              )}
-
-            </ul>
-
-          </section>
-        )}
-
-
-        {/* =====================================================
-            PREDICTION RESULT
-            ===================================================== */}
-
-        {result && (
-          <section className="glass-card prediction-result">
-
-            {/* Prediction Header */}
-
-            <div className="prediction-header">
-
-              <div>
-
-                <span className="section-kicker">
-                  FORECAST RESULT
-                </span>
-
-                <h2>
-                  {result.company_name}
-                </h2>
-
-                <span className="symbol-tag">
-                  {result.symbol}
-                </span>
-
-              </div>
-
-
-              <div
-                className={`change-badge ${
-                  isPositive
-                    ? 'positive'
-                    : 'negative'
-                }`}
-              >
-
-                <span>
-                  {isPositive ? '↑' : '↓'}
-                </span>
-
-                {result.change_pct.toFixed(2)}%
-
-              </div>
-
-            </div>
-
-
-            {/* =================================================
-                METRICS
-                ================================================= */}
-
-            <div className="price-grid">
-
-              {/* Last Price */}
-
-              <div className="metric-card">
-
-                <span className="metric-label">
-                  LAST PRICE
-                </span>
-
-                <strong>
-                  ${result.last_price.toFixed(2)}
-                </strong>
-
-              </div>
-
-
-              {/* Predicted Price */}
-
-              <div className="metric-card featured">
-
-                <span className="metric-label">
-                  PREDICTED PRICE
-                </span>
-
-                <strong>
-                  ${result.predicted_price.toFixed(2)}
-                </strong>
-
-              </div>
-
-
-              {/* Price Change */}
-
-              <div className="metric-card">
-
-                <span className="metric-label">
-                  PRICE CHANGE
-                </span>
-
-                <strong
-                  className={
-                    isPositive
-                      ? 'text-positive'
-                      : 'text-negative'
-                  }
-                >
-                  {isPositive ? '+' : ''}
-                  ${result.change.toFixed(2)}
-                </strong>
-
-              </div>
-
-            </div>
-
-
-            {/* =================================================
-                LINE CHART
-                ================================================= */}
-
-            <div className="chart-container">
-
-              <div className="chart-header">
-
-                <div>
-
-                  <span className="section-kicker">
-                    MODEL OUTPUT
-                  </span>
-
-                  <h3>
-                    Next {result.days_to_predict} Days
-                  </h3>
-
-                </div>
-
-                <span className="chart-badge">
-                  GRU + LSTM
-                </span>
-
-              </div>
-
-
-              {(() => {
-
-                /*
-                 * Include today's actual price
-                 * followed by all predicted prices.
-                 */
-                const chartValues = [
-                  result.last_price,
-                  ...result.predictions,
-                ]
-
-
-                const minPrice = Math.min(
-                  ...chartValues
-                )
-
-                const maxPrice = Math.max(
-                  ...chartValues
-                )
-
-
-                /*
-                 * SVG coordinate system
-                 */
-                const chartWidth = 1000
-                const chartHeight = 300
-
-                const paddingX = 35
-                const paddingY = 30
-
-                const usableWidth =
-                  chartWidth -
-                  paddingX * 2
-
-                const usableHeight =
-                  chartHeight -
-                  paddingY * 2
-
-
-                /*
-                 * Convert prices into SVG points.
-                 */
-                const points = chartValues.map(
-                  (price, index) => {
-
-                    const x =
-                      paddingX +
-                      (index /
-                        (chartValues.length - 1)) *
-                        usableWidth
-
-
-                    const normalized =
-                      (price - minPrice) /
-                      (maxPrice - minPrice || 1)
-
-
-                    const y =
-                      chartHeight -
-                      paddingY -
-                      normalized *
-                        usableHeight
-
-
-                    return {
-                      x,
-                      y,
-                      price,
-                    }
-
-                  }
-                )
-
-
-                /*
-                 * Polyline points
-                 */
-                const linePoints =
-                  points
-                    .map(
-                      (point) =>
-                        `${point.x},${point.y}`
-                    )
-                    .join(' ')
-
-
-                /*
-                 * Area below the line.
-                 */
-                const areaPoints = [
-                  `${points[0].x},${
-                    chartHeight - paddingY
-                  }`,
-
-                  ...points.map(
-                    (point) =>
-                      `${point.x},${point.y}`
-                  ),
-
-                  `${points[points.length - 1].x},${
-                    chartHeight - paddingY
-                  }`,
-                ].join(' ')
-
-
-                return (
-                  <div className="line-chart">
-
-                    {/* Y-axis scale */}
-
-                    <div className="chart-scale">
-
-                      <span>
-                        ${maxPrice.toFixed(2)}
-                      </span>
-
-                      <span>
-                        ${
-                          (
-                            (maxPrice +
-                              minPrice) /
-                            2
-                          ).toFixed(2)
-                        }
-                      </span>
-
-                      <span>
-                        ${minPrice.toFixed(2)}
-                      </span>
-
-                    </div>
-
-
-                    {/* SVG Chart */}
-
-                    <svg
-                      className="forecast-svg"
-                      viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                      preserveAspectRatio="none"
-                    >
-
-                      {/* Top Grid */}
-
-                      <line
-                        x1={paddingX}
-                        y1={paddingY}
-                        x2={
-                          chartWidth -
-                          paddingX
-                        }
-                        y2={paddingY}
-                        className="chart-grid-line"
-                      />
-
-
-                      {/* Middle Grid */}
-
-                      <line
-                        x1={paddingX}
-                        y1={
-                          chartHeight / 2
-                        }
-                        x2={
-                          chartWidth -
-                          paddingX
-                        }
-                        y2={
-                          chartHeight / 2
-                        }
-                        className="chart-grid-line"
-                      />
-
-
-                      {/* Bottom Grid */}
-
-                      <line
-                        x1={paddingX}
-                        y1={
-                          chartHeight -
-                          paddingY
-                        }
-                        x2={
-                          chartWidth -
-                          paddingX
-                        }
-                        y2={
-                          chartHeight -
-                          paddingY
-                        }
-                        className="chart-grid-line"
-                      />
-
-
-                      {/* Area under forecast */}
-
-                      <polygon
-                        points={areaPoints}
-                        className="chart-area"
-                      />
-
-
-                      {/* Forecast Line */}
-
-                      <polyline
-                        points={linePoints}
-                        fill="none"
-                        className="forecast-line"
-                      />
-
-
-                      {/* Data Points */}
-
-                      {points.map(
-                        (point, index) => (
-
-                          <circle
-                            key={index}
-                            cx={point.x}
-                            cy={point.y}
-                            r={
-                              index === 0
-                                ? 5
-                                : 3.5
-                            }
-                            className={
-                              index === 0
-                                ? 'chart-point current'
-                                : 'chart-point'
-                            }
-                          >
-
-                            <title>
-                              Day{' '}
-                              {index === 0
-                                ? 0
-                                : index}
-                              : $
-                              {point.price.toFixed(
-                                2
-                              )}
-                            </title>
-
-                          </circle>
-
-                        )
-                      )}
-
-                    </svg>
-
-
-                    {/* X-axis */}
-
-                    <div className="chart-axis">
-
-                      <span>
-                        Today
-                      </span>
-
-                      <span>
-                        Day{' '}
-                        {Math.round(
-                          result.days_to_predict /
-                            2
-                        )}
-                      </span>
-
-                      <span>
-                        Day{' '}
-                        {result.days_to_predict}
-                      </span>
-
-                    </div>
-
-                  </div>
-                )
-
-              })()}
-
-            </div>
-
-          </section>
-        )}
-
-      </main>
-
-
-      {/* =====================================================
-          FOOTER
-          ===================================================== */}
-
-      <footer className="app-footer">
-
-        <span>
-          AI • MACHINE LEARNING • TIME SERIES
-        </span>
-
-        <p>
-          For educational purposes only. Not financial advice.
-        </p>
-
-      </footer>
-
-    </div>
+    <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="14" cy="14" r="10.5" className="logo-lens" />
+      <path d="M8 18l4-4 3 3 5-6" className="logo-line" />
+      <path d="M21.5 21.5L28 28" className="logo-handle" />
+    </svg>
   )
 }
 
-export default App
+export default function App() {
+  const route = useRoute()
+  const watch = useWatchlist()
+  const [rows, setRows] = useState<Row[]>([])
+  const [ov, setOv] = useState<Overview | null>(null)
+  const [report, setReport] = useState<Report | null>(null)
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [hero, setHero] = useState<Series | null>(null)
+  const [error, setError] = useState('')
+  const [lastSym, setLastSym] = useState(() => localStorage.getItem('tl.last') ?? 'MSFT')
+  const [seed, setSeed] = useState<{ n: number; f: Partial<Filters> }>({ n: 0, f: {} })
+  const [jump, setJump] = useState('')
+  const [scrolled, setScrolled] = useState(false)
+
+  useEffect(() => {
+    loadRows().then(setRows).catch(() => setError('The market data did not load. Refresh the page to try again.'))
+    loadOverview().then(setOv).catch(() => {})
+    loadReport().then(setReport).catch(() => {})
+    loadMeta().then(setMeta).catch(() => {})
+    loadSeries('MSFT').then(setHero).catch(() => {})
+  }, [])
+  useEffect(() => {
+    if (route.page === 'chart') { setLastSym(route.symbol); localStorage.setItem('tl.last', route.symbol) }
+    scrollTo({ top: 0 })
+    document.title = route.page === 'chart' ? `${route.symbol} chart and 60-day range · TrendLens` : route.page === 'screener' ? 'Stock screener · TrendLens' : 'TrendLens: S&P 500 charts, screener and price ranges'
+  }, [route.page, route.page === 'chart' ? route.symbol : ''])
+  useEffect(() => {
+    const on = () => setScrolled(scrollY > 8)
+    addEventListener('scroll', on, { passive: true })
+    return () => removeEventListener('scroll', on)
+  }, [])
+
+  const open = useCallback((s: string) => { location.hash = href({ page: 'chart', symbol: s }) }, [])
+  const screen = (f: Partial<Filters>) => { setSeed(x => ({ n: x.n + 1, f })); location.hash = href({ page: 'screener' }) }
+  const go = (id: string) => (e: React.MouseEvent) => {
+    e.preventDefault()
+    const el = document.getElementById(id)
+    if (el) el.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' })
+    else { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView(), 50) }
+  }
+  const onJump = (e: React.FormEvent) => {
+    e.preventDefault()
+    const v = jump.trim().toUpperCase().split(/\s/)[0]
+    const hit = rows.find(r => r.s === v) ?? rows.find(r => r.n.toUpperCase().includes(jump.trim().toUpperCase()))
+    if (hit) { open(hit.s); setJump('') }
+  }
+
+  const sel = report?.selection
+  return (
+    <div className="app">
+      <a className="skip" href="#main">Skip to content</a>
+      <header className={`top${scrolled ? ' scrolled' : ''}`}>
+        <div className="top-in">
+          <a className="brand" href="#/"><Logo /><span>TrendLens</span></a>
+          <nav className="top-nav" aria-label="Pages">
+            <a href="#/" aria-current={route.page === 'home' ? 'page' : undefined}>Markets</a>
+            <a href={href({ page: 'chart', symbol: lastSym })} aria-current={route.page === 'chart' ? 'page' : undefined}>Chart</a>
+            <a href="#/screener" aria-current={route.page === 'screener' ? 'page' : undefined}>Screener</a>
+            <a href="#accuracy" onClick={go('accuracy')}>Accuracy</a>
+          </nav>
+          <form className="jump" onSubmit={onJump} role="search">
+            <label className="sr" htmlFor="jump">Open a chart</label>
+            <input id="jump" list="jump-list" value={jump} onChange={e => setJump(e.target.value)} placeholder="Ticker or company" autoComplete="off" />
+            <datalist id="jump-list">{rows.map(r => <option key={r.s} value={r.s}>{r.n}</option>)}</datalist>
+          </form>
+          <a className="gh" href={REPO} target="_blank" rel="noreferrer">GitHub<span className="sr"> (opens in a new tab)</span></a>
+        </div>
+      </header>
+      {error && <p className="error top-err" role="alert">{error}</p>}
+
+      {route.page === 'chart' && <Workspace meta={meta} rows={rows} symbol={route.symbol} onOpen={open} watch={watch} />}
+      {route.page === 'screener' && (
+        <main id="main">{rows.length ? <Screener key={seed.n} initial={seed.f} rows={rows} watch={watch} onOpen={open} /> : <p className="wait pad">Loading the screener…</p>}</main>
+      )}
+      {route.page === 'home' && (
+        <main id="main">
+          <section className="hero" aria-labelledby="hero-h">
+            <div className="hero-text">
+              <h1 id="hero-h">Charts, a screener and an honest 60-day range for every S&amp;P 500 stock.</h1>
+              <p>
+                Daily candles with the indicators traders use, filters across {rows.length || 500} companies, and a model that draws where each price will
+                most likely be, checked on months it never saw.{meta && (meta.intraday && meta.fetched_at
+                  ? <> Live during US trading hours, about 15 minutes delayed; last updated {nyTime(meta.fetched_at)} New York time.</>
+                  : <> Prices to the close on {longDate(meta.data_end)}; refreshed every 30 minutes while the US market is open.</>)}
+              </p>
+              <div className="hero-cta">
+                <a className="btn" href={href({ page: 'chart', symbol: lastSym })}>Open the chart</a>
+                <a className="btn ghost" href="#/screener">Screen stocks</a>
+              </div>
+            </div>
+            {hero && <HeroFan s={hero} />}
+          </section>
+
+          {ov && rows.length > 0 && <Market ov={ov} rows={rows} watch={watch.list} onOpen={open} onSector={s => screen({ sectors: [s] })} />}
+          {report && <Accuracy r={report} />}
+
+          <section className="method" id="method" aria-labelledby="m-h">
+            <h2 id="m-h">How it works</h2>
+            <p className="lede">Prices arrive every evening, a small neural network reads them, and the site is rebuilt. No server, no account, no tracking.</p>
+            <ol className="steps">
+              <li>
+                <h3>Prices all day, history from 2010</h3>
+                <p>Every 30 minutes while the US market is open, and once after the close, a scheduled job downloads prices for every S&amp;P 500 company through OpenBB, an open-source data platform, and rebuilds the site. During the day the last candle is today’s price so far.</p>
+              </li>
+              <li>
+                <h3>One model reads every company</h3>
+                <p>It looks at the last 60 days of moves for the stock next to the whole market, measured against how jumpy that stock usually is, and draws a low and a high for each of the next 60 trading days. Every week it is retrained on all the history up to the latest close.</p>
+              </li>
+              <li>
+                <h3>Tested before it is trusted</h3>
+                <p>Fourteen networks of four kinds and several sizes were trained on the older years and compared on the following twelve months. The best few are averaged, and that average was tested once on the latest six months, which no model had seen.</p>
+              </li>
+            </ol>
+            {sel && (() => {
+              const ens = sel._ensemble
+              const members = new Set(ens?.members ?? [report?.architecture])
+              const rows = Object.entries(sel).filter(([k]) => k !== '_ensemble').sort((x, y) => x[1].val_loss - y[1].val_loss)
+              return (
+                <div className="acc-table">
+                  <table>
+                    <caption>
+                      {rows.length} networks compared on the twelve comparison months (lower is better).
+                      {ens && <> The site averages the {ens.members!.length} marked ones, which scored {ens.val_loss.toFixed(4)} together; the simple rule scored {ens.simple_rule?.toFixed(4)}.</>}
+                    </caption>
+                    <thead><tr><th scope="col">Network</th><th scope="col">Error</th><th scope="col">Size</th></tr></thead>
+                    <tbody>
+                      {rows.map(([k, v]) => (
+                        <tr key={k} className={members.has(k) ? 'chosen' : undefined}>
+                          <th scope="row">{modelName(k)}{members.has(k) && ' (used)'}</th>
+                          <td>{v.val_loss.toFixed(4)}</td>
+                          <td>{v.params ? `${Math.round(v.params / 1000)}k weights` : '–'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            })()}
+            <div className="method-foot">
+              <p>Charts use Lightweight Charts, the open-source library from TradingView. Indicators are worked out in your browser with the same formulas as the API, so you can switch them on and off instantly.</p>
+              <p className="credit">Prices from Yahoo Finance via OpenBB, for learning use. Company list from Wikipedia. Details in the <a href={`${REPO}/tree/main/docs`} target="_blank" rel="noreferrer">project docs</a>.</p>
+            </div>
+          </section>
+        </main>
+      )}
+
+      <footer className="foot">
+        <div className="foot-top">
+          <div>
+            <p className="brand"><Logo /><span>TrendLens</span></p>
+            <p className="foot-tag">Charts, a screener and price ranges with an honest track record. The code is public.</p>
+          </div>
+          <div className="foot-cta"><a className="btn" href={href({ page: 'chart', symbol: lastSym })}>Open the chart</a></div>
+        </div>
+        <div className="foot-cols">
+          <nav aria-label="Use it">
+            <h3>Use it</h3>
+            <a href="#/">Market overview</a>
+            <a href={href({ page: 'chart', symbol: lastSym })}>Chart a company</a>
+            <a href="#/screener">Screen stocks</a>
+          </nav>
+          <nav aria-label="Understand it">
+            <h3>Understand it</h3>
+            <a href="#accuracy" onClick={go('accuracy')}>How often it is right</a>
+            <a href="#method" onClick={go('method')}>How it works</a>
+            <a href={`${REPO}/blob/main/docs/MODEL.md`} target="_blank" rel="noreferrer">Model details ↗<span className="sr"> (opens in a new tab)</span></a>
+          </nav>
+          <nav aria-label="Project">
+            <h3>Project</h3>
+            <a href={REPO} target="_blank" rel="noreferrer">Source code ↗<span className="sr"> (opens in a new tab)</span></a>
+            <a href={`${REPO}/blob/main/docs/API.md`} target="_blank" rel="noreferrer">API ↗<span className="sr"> (opens in a new tab)</span></a>
+            <a href="https://github.com/SAAD-MOMIN-37" target="_blank" rel="noreferrer">Built by Saad Momin ↗<span className="sr"> (opens in a new tab)</span></a>
+          </nav>
+        </div>
+        <div className="foot-note">
+          <p>© {new Date().getFullYear()} Saad Momin. {meta && <>Data to {longDate(meta.data_end)}. </>}For learning only, not financial advice.</p>
+          <button className="totop" onClick={() => scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })}>Back to top</button>
+        </div>
+      </footer>
+    </div>
+  )
+}

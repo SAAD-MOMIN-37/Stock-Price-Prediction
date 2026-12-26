@@ -1,424 +1,273 @@
-# 📈 AI Stock Price Prediction System
+<div align="center">
 
-![Python](https://img.shields.io/badge/Python-3.8+-blue?style=for-the-badge&logo=python)
-![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi)
-![React](https://img.shields.io/badge/React-Frontend-61DAFB?style=for-the-badge&logo=react)
-![TypeScript](https://img.shields.io/badge/TypeScript-Frontend-3178C6?style=for-the-badge&logo=typescript)
-![TensorFlow](https://img.shields.io/badge/TensorFlow-Deep%20Learning-FF6F00?style=for-the-badge&logo=tensorflow)
-![Git LFS](https://img.shields.io/badge/Git%20LFS-Model%20Storage-2088FF?style=for-the-badge&logo=gitlfs)
+<a href="https://saad-stock-forecast.pages.dev"><img src="docs/images/banner.svg" alt="TrendLens: charts, a screener and likely 60-day ranges for S&P 500 stocks" width="100%"></a>
 
-> **A full-stack AI-powered stock price forecasting system using GRU + LSTM neural networks, FastAPI, React, and TypeScript.**
+<p>
+  <a href="https://saad-stock-forecast.pages.dev"><b>Open the live app</b></a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/MODEL.md">Model card</a> ·
+  <a href="docs/API.md">API</a> ·
+  <a href="docs/DEVELOPMENT.md">Development</a>
+</p>
 
----
+<p>
+  <img alt="Range held on unseen months" src="https://img.shields.io/badge/range%20held-88%20in%20100-2E5AD1?style=flat-square">
+  <img alt="Companies" src="https://img.shields.io/badge/companies-502-17233E?style=flat-square">
+  <img alt="Prices from 2010" src="https://img.shields.io/badge/prices-2010%20to%20today-17233E?style=flat-square">
+  <img alt="Networks compared" src="https://img.shields.io/badge/networks%20compared-14-17233E?style=flat-square">
+  <img alt="No server needed" src="https://img.shields.io/badge/site-static%2C%20no%20keys-55627A?style=flat-square">
+  <img alt="Hosted on Cloudflare Pages" src="https://img.shields.io/badge/hosted%20on-Cloudflare%20Pages-55627A?style=flat-square&logo=cloudflare&logoColor=white">
+</p>
 
-## 📌 Table of Contents
+</div>
 
-- [Overview](#overview)
-- [Key Features](#key-features)
-- [System Architecture](#system-architecture)
-- [Machine Learning Pipeline](#machine-learning-pipeline)
-- [Technology Stack](#technology-stack)
-- [Project Structure](#project-structure)
-- [Installation & Setup](#installation--setup)
-- [API Workflow](#api-workflow)
-- [Model Files](#model-files)
-- [Application Preview](#application-preview)
-- [Future Improvements](#future-improvements)
-- [Disclaimer](#disclaimer)
-- [Author](#author)
-- [Project Highlights](#project-highlights)
+TrendLens is a free, open charting site for every S&P 500 company. It has candlestick charts with the usual indicators,
+a stock screener, a sector map of the market, a watchlist, and side-by-side comparison. On top of the chart it draws
+where each price is **likely to be over the next 60 trading days**, as a shaded range rather than a single number.
+Every claim about that range is tested on months the model never saw, next to a simple rule it has to beat.
 
----
+> [!NOTE]
+> Prices come from Yahoo Finance through OpenBB and refresh every 30 minutes while the US market is open, about 15
+> minutes delayed. TrendLens is a portfolio and learning project, not financial advice.
 
-<a id="overview"></a>
-## 🚀 Overview
+<br>
 
-This project is a full-stack stock price prediction application that combines a deep-learning forecasting model with a modern web interface.
+<p align="center">
+  <img src="docs/images/hero.png" alt="TrendLens home page: the headline and Microsoft's price with its 60-day range opening like a fan" width="100%">
+</p>
 
-The system allows users to:
+## Contents
 
-- 🔎 Search for available stocks
-- 🏢 Browse supported companies
-- 📊 Select a stock symbol
-- 📅 Configure the forecast horizon
-- 🤖 Generate future price predictions
-- 📈 Visualize forecasted prices through an interactive line chart
-- 📌 View key prediction metrics such as last price, predicted price, and price change
+- [What you can do](#what-you-can-do)
+- [A tour of the app](#a-tour-of-the-app)
+- [How the forecast works](#how-the-forecast-works)
+- [How often it is right](#how-often-it-is-right)
+- [Choosing the model](#choosing-the-model)
+- [Fresh data, every half hour](#fresh-data-every-half-hour)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Run it locally](#run-it-locally)
+- [Project structure](#project-structure)
+- [Documentation](#documentation)
+- [Credits](#credits)
 
-The application separates the **AI inference backend** from the **frontend interface**, providing a clean architecture suitable for further deployment and development.
+## What you can do
 
----
+| | |
+|---|---|
+| **Read a chart** | Daily candles or a line, volume, and indicators you can switch on and off: SMA 20/50/200, EMA 12/26, Bollinger Bands, RSI and MACD in their own panes. |
+| **See a likely range** | A low, a middle and a high for each of the next 60 trading days, built to hold the real price 8 times in 10. A slider reads it out in plain words. |
+| **Check it on the past** | See the forecast a held-out copy of the model made months ago, with what the price really did drawn inside it. |
+| **Screen 502 companies** | Filter by sector, price, recent change, RSI, the 200-day average, volume, distance from the 52-week high and the model's likely swing. Five ready-made screens. |
+| **Scan the market** | A sector map coloured by the day's move, the biggest rises and falls, and the calmest and most volatile stocks by the model. |
+| **Keep a watchlist and compare** | Star companies (saved in your browser) and put up to four on one chart, as percentage change from the same day. |
 
-<a id="key-features"></a>
-## ✨ Key Features
+## A tour of the app
 
-### 🤖 AI Forecasting
+### The chart
 
-- GRU + LSTM based neural-network forecasting
-- Historical time-series based prediction
-- Company-specific preprocessing/scaling
-- Configurable forecast horizon
+<p align="center">
+  <img src="docs/images/chart.png" alt="Nvidia's chart: one year of candles with the 50 and 200-day averages and Bollinger Bands, the 60-day range opening on the right, RSI and MACD panes below, a horizon slider and key statistics" width="100%">
+</p>
 
-### 📊 Market Intelligence Dashboard
+Candles come from [Lightweight Charts](https://github.com/tradingview/lightweight-charts), TradingView's open-source
+library. The blue fan on the right is the forecast. Below the chart: one-week to one-year returns, the 52-week range,
+volatility, RSI, average volume, the model's risk rank and the position against the 200-day average.
 
-- Current/last observed price
-- Predicted future price
-- Price change visualization
-- Forecast line chart
-- Stock search functionality
-- Supported-company listing
+### Check it on the past
 
-### ⚡ Backend API
+<p align="center">
+  <img src="docs/images/lookback.png" alt="Look-back for AMD: the forecast made on 30 September 2026 with the real price drawn in orange inside the range on 55 of 60 days" width="100%">
+</p>
 
-- FastAPI-based REST backend
-- Separate routing and service layers
-- Model loading and inference handled on the backend
-- JSON-based API communication
+The forecast here was made by a copy of the model that had not seen anything after 30 September 2026. The orange line
+is what the price really did.
 
-### 🎨 Modern Frontend
+### The screener
 
-- React + TypeScript
-- Dark glassmorphism interface
-- Responsive dashboard
-- Interactive forecast visualization
-- Search and prediction controls
+<p align="center">
+  <img src="docs/images/screener.png" alt="The screener with the Momentum screen applied: 98 companies sorted by one-month change, with sparklines and the model's likely swing" width="100%">
+</p>
 
----
+### The market
 
-<a id="system-architecture"></a>
-## 🏗️ System Architecture
+<p align="center">
+  <img src="docs/images/market.png" alt="Sector map for 24 December 2026, with how many stocks rose and fell, biggest rises and falls, and the calmest and most volatile stocks" width="100%">
+</p>
 
-```text
-                    ┌─────────────────────┐
-                    │       User          │
-                    └──────────┬──────────┘
-                               │
-                               ▼
-                    ┌─────────────────────┐
-                    │ React + TypeScript  │
-                    │      Frontend       │
-                    └──────────┬──────────┘
-                               │ REST API
-                               ▼
-                    ┌─────────────────────┐
-                    │       FastAPI       │
-                    │      Backend        │
-                    └──────────┬──────────┘
-                               │
-                               ▼
-                    ┌─────────────────────┐
-                    │  GRU + LSTM Model   │
-                    │   TensorFlow/Keras  │
-                    └──────────┬──────────┘
-                               │
-                               ▼
-                    ┌─────────────────────┐
-                    │ Historical Stock    │
-                    │       Data          │
-                    └─────────────────────┘
+Pick a sector to open the screener filtered to it, or a company to chart it.
+
+### On a phone
+
+<p align="center">
+  <img src="docs/images/mobile.png" alt="TrendLens on a 390 px wide phone screen showing Apple's chart" width="320">
+</p>
+
+## How the forecast works
+
+1. **Read the last 60 days.** For each company the model takes its daily returns and the whole market's, each divided by
+   how jumpy that series usually is. A 2% day for a utility and a 6% day for a chip maker then look alike, so one model
+   serves every company.
+2. **Draw a range.** It outputs a low, a middle and a high for each of the next 60 trading days in one step, trained with
+   quantile loss so the low and high sit at the 10th and 90th percentile.
+3. **Calibrate.** On twelve months it never trained on, the width is stretched until the range holds 8 times in 10.
+4. **Test once.** It is then scored on the latest six months, which no model or setting was chosen on.
+
+The middle line is the last close. On held-out months no network beat "no change" at guessing direction, so TrendLens
+does not pretend to. The value is in the width: how far a stock is likely to move.
+
+## How often it is right
+
+<p align="center">
+  <img src="docs/images/accuracy.png" alt="Accuracy section: the range held 88 times in 100, from ±5.8% a week ahead to ±23.4% at 60 days, a little better than a simple rule" width="100%">
+</p>
+
+Tested on **34,543 forecasts across 502 companies** made between 24 June and 30 September 2026 and scored against what
+really happened. The simple rule is "last close, plus or minus 1.28 × the stock's recent volatility", stretched on the
+same months in the same way.
+
+| Days ahead | Inside TrendLens range | Range width | Inside simple rule | Rule width |
+|---|---|---|---|---|
+| 1 | 82 in 100 | ±2.5% | 83 in 100 | ±2.5% |
+| 5 | 85 in 100 | ±5.8% | 84 in 100 | ±5.7% |
+| 20 | 87 in 100 | ±12.6% | 85 in 100 | ±12.3% |
+| 30 | 87 in 100 | ±15.8% | 85 in 100 | ±15.1% |
+| 60 | 93 in 100 | ±23.4% | 91 in 100 | ±22.6% |
+
+Counting both how often the range holds and how wide it is (the interval score), TrendLens is **about 1% better** than
+the simple rule: 0.400 against 0.405, lower is better. That edge is small and honest. The range held 88 times in 100
+against a target of 80, so on these calmer months it was a little too careful.
+
+## Choosing the model
+
+Fourteen networks were trained on 2010 to mid-2025 and compared on the following twelve months, with early stopping on
+each. The three best are averaged, and that average is what runs on the site.
+
+| Network | Weights | Validation loss |
+|---|---|---|
+| **Average of the three marked below** | 1.54M | **0.2729** |
+| Simple rule | – | 0.2734 |
+| **LSTM, 3 layers × 192, slower learning** | 840k | 0.2737 |
+| **Transformer, 3 layers, width 128** | 518k | 0.2746 |
+| LSTM, 2 layers × 256 | 905k | 0.2747 |
+| **LSTM, 2 layers × 96** | 185k | 0.2749 |
+| Transformer, 4 layers, width 128 | 914k | 0.2761 |
+| Transformer, 4 layers, width 192 | 1.54M | 0.2761 |
+| Temporal convolution, 6 levels | 409k | 0.2802 |
+| GRU, 2 layers × 96 | 156k | 0.2866 |
+| GRU, 3 layers × 192 | 654k | 0.2887 |
+| LSTM, 3 layers × 192, faster learning | 840k | 0.2924 |
+
+Pinball loss in volatility units, lower is better. Four more configurations are in
+[training/tuning.json](training/tuning.json). Bigger was not better: the 1.5M-weight Transformer lost to one a third of
+its size, and most networks started to overfit after their first pass over the data. Only the average of three beat the
+simple rule on the comparison months. Full details are in the [model card](docs/MODEL.md).
+
+## Fresh data, every half hour
+
+| Job | When | What it does |
+|---|---|---|
+| [Prices and deploy](.github/workflows/daily.yml) | Every 30 min during US trading hours, after the close, and on every push to `main` | Downloads the last 10 days for every company through OpenBB, runs the tests, rebuilds the site data with the saved model and deploys it. During the day the last candle is today's price so far. |
+| [Weekly retrain](.github/workflows/retrain.yml) | Saturday 06:00 UTC | Retrains the same three networks on every day up to Friday's close, recalibrates, re-scores on the latest six months, and only commits the new model if it passes sanity limits. |
+| [Secret scan](.github/workflows/secrets.yml) | Every push and pull request | gitleaks over the full history. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  W[Wikipedia<br/>S&P 500 list] --> P[pipeline/fetch.py]
+  Y[Yahoo Finance<br/>via OpenBB] --> P
+  P --> D[(prices.parquet<br/>2010 to today)]
+  D --> T[training<br/>tune.py + train.py]
+  T --> M[(trendlens.onnx<br/>3-network ensemble)]
+  D --> API[FastAPI + onnxruntime]
+  M --> API
+  API --> E[export_static.py]
+  E --> J[(site JSON)]
+  J --> WEB[React + Lightweight Charts<br/>on Cloudflare Pages]
 ```
 
----
+Training and serving import the same `features.py`, so the inputs can never drift apart. The site is fully static: every
+forecast is computed by the scheduled job and shipped as JSON, so there is no server, no API key in the browser and
+nothing to leak. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each decision.
 
-<a id="machine-learning-pipeline"></a>
-## 🧠 Machine Learning Pipeline
+## Tech stack
 
-```text
-Historical Stock Data
-        ↓
-Data Preprocessing
-        ↓
-Feature Scaling
-        ↓
-Time-Series Sequence Creation
-        ↓
-GRU + LSTM Neural Network
-        ↓
-Model Inference
-        ↓
-Inverse Scaling
-        ↓
-Future Price Prediction
-        ↓
-Frontend Visualization
-```
+| Area | Tools |
+|---|---|
+| Data | OpenBB (yfinance provider), pandas, PyArrow; Wikipedia for the company list |
+| Model | PyTorch LSTM and Transformer ensemble, quantile loss, ONNX export |
+| Backend | FastAPI, Pydantic v2, onnxruntime, pytest |
+| Frontend | React 18, TypeScript, Vite, Lightweight Charts 5 |
+| Automation | GitHub Actions (prices every 30 minutes, weekly retrain, gitleaks) |
+| Hosting | Cloudflare Pages with a strict Content Security Policy |
 
----
+## Run it locally
 
-<a id="technology-stack"></a>
-## 🛠️ Technology Stack
-
-### Machine Learning
-
-* Python
-* TensorFlow / Keras
-* GRU
-* LSTM
-* NumPy
-* Pandas
-* Scikit-learn
-
-### Backend
-
-* FastAPI
-* Python
-* REST API
-
-### Frontend
-
-* React
-* TypeScript
-* Vite
-* CSS
-* SVG-based chart visualization
-
-### Model & Data Storage
-
-* HDF5 (`.h5`)
-* Pickle (`.pkl`)
-* CSV
-* Git LFS
-
----
-
-<a id="project-structure"></a>
-## 📁 Project Structure
-
-```text
-Stock-Price-Prediction/
-│
-├── backend/
-│   ├── app/
-│   │   ├── __init__.py
-│   │   ├── main.py
-│   │   ├── router.py
-│   │   └── service.py
-│   │
-│   ├── models/
-│   │   ├── company_scalers.pkl
-│   │   ├── n_steps.pkl
-│   │   ├── prices.csv
-│   │   ├── securities.csv
-│   │   └── stock_model.h5
-│   │
-│   ├── requirements.txt
-│   └── run.py
-│
-├── frontend/
-│   ├── src/
-│   │   ├── api/
-│   │   │   ├── client.ts
-│   │   │   └── stock.ts
-│   │   ├── App.css
-│   │   ├── App.tsx
-│   │   ├── index.css
-│   │   ├── main.tsx
-│   │   └── vite-env.d.ts
-│   │
-│   ├── index.html
-│   ├── package.json
-│   ├── package-lock.json
-│   ├── tsconfig.json
-│   └── vite.config.ts
-│
-├── .gitattributes
-├── .gitignore
-└── plan.md
-```
-
----
-
-<a id="installation--setup"></a>
-## ⚙️ Installation & Setup
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/SAAD-MOMIN-37/Stock-Price-Prediction-.git
-cd Stock-Price-Prediction-
-```
-
-### 2. Setup Backend
-
-```bash
-cd backend
-```
-
-Create a virtual environment:
-
-```bash
-python -m venv venv
-```
-
-Activate it on Windows:
-
-```powershell
-venv\Scripts\activate
-```
-
-Install dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-Start the backend:
-
-```bash
-python run.py
-```
-
----
-
-### 3. Setup Frontend
-
-Open another terminal:
+**Site** (http://localhost:3004):
 
 ```bash
 cd frontend
-```
-
-Install dependencies:
-
-```bash
-npm install
-```
-
-Start the development server:
-
-```bash
+npm ci
 npm run dev
 ```
 
-Open the URL displayed by Vite in your browser.
+**Fresh prices and site data:**
 
----
-
-<a id="api-workflow"></a>
-## 📡 API Workflow
-
-The frontend communicates with the FastAPI backend through REST endpoints.
-
-Typical workflow:
-
-```text
-User selects stock
-        ↓
-Frontend sends prediction request
-        ↓
-FastAPI receives request
-        ↓
-Backend loads preprocessing configuration
-        ↓
-GRU + LSTM model performs inference
-        ↓
-Prediction is returned as JSON
-        ↓
-Frontend renders metrics + forecast chart
+```bash
+cd backend
+pip install -r requirements-dev.txt -r pipeline/requirements.txt
+python -m pipeline.fetch --out data            # about 2 million rows, a few minutes
+python scripts/export_static.py ../frontend/public/data
 ```
 
----
+**API** (http://127.0.0.1:8004/docs):
 
-<a id="model-files"></a>
-## 📦 Model Files
-
-The trained model and preprocessing artifacts are stored using **Git LFS** because of their binary/model nature.
-
-```text
-backend/models/
-├── stock_model.h5
-├── company_scalers.pkl
-└── n_steps.pkl
+```bash
+cd backend
+python run.py
+pytest -q
 ```
 
-Git LFS is configured through:
+Tuning, retraining and deploying are covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Project structure
 
 ```text
-.gitattributes
+TrendLens/
+├── .github/workflows/       prices and deploy, weekly retrain, secret scan
+├── backend/
+│   ├── app/
+│   │   ├── features.py      data preparation shared with training
+│   │   ├── indicators.py    SMA, EMA, RSI, MACD, Bollinger Bands, screener stats
+│   │   ├── forecaster.py    loads the model and prices, ranges, screener rows, sector overview
+│   │   ├── router.py        /predict /backtest /report /screener /indicators /compare /overview
+│   │   └── schemas.py       response models
+│   ├── pipeline/fetch.py    company list and prices through OpenBB
+│   ├── models/              trendlens.onnx, calibration, report, look-back, model_config
+│   ├── scripts/             export_static.py writes the site data
+│   └── tests/               pytest suite
+├── training/
+│   ├── tune.py              14-network sweep and greedy ensemble search
+│   ├── train.py             split, train, calibrate, test, export
+│   └── tuning.json          every sweep result
+├── frontend/src/            Market, Workspace (chart), Screener, ProChart, Accuracy
+└── docs/                    architecture, model card, API, development
 ```
 
-with model patterns such as:
+## Documentation
 
-```text
-*.h5
-*.pkl
-```
+| Document | What is inside |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Data flow, schedules, time split, design decisions, security |
+| [Model card](docs/MODEL.md) | Data, inputs, networks, sweep, calibration, full results, limits |
+| [API](docs/API.md) | Every endpoint with examples |
+| [Development](docs/DEVELOPMENT.md) | Setup, fetching prices, tuning, retraining, deploying, secrets |
 
----
+## Credits
 
-<a id="application-preview"></a>
-## 🖥️ Application Preview
-
-### AI Market Intelligence Dashboard
-
-The application provides a dark, glass-style interface designed around stock forecasting and market intelligence.
-
-**Core dashboard sections:**
-
-* Stock configuration
-* Stock search
-* Company selection
-* Prediction controls
-* Forecast metrics
-* Future-price line chart
-
----
-
-<a id="future-improvements"></a>
-## 🔮 Future Improvements
-
-Potential extensions include:
-
-* 📊 Additional technical indicators
-* 📈 Historical vs predicted price comparison
-* 🧠 Transformer-based forecasting
-* 📉 Confidence intervals for predictions
-* 🌐 Cloud deployment
-* 🔐 Authentication and user portfolios
-* 📱 Mobile-responsive optimization
-* 📊 Model performance monitoring
-* ⚡ Real-time market-data integration
-
----
-
-<a id="disclaimer"></a>
-## ⚠️ Disclaimer
-
-This project is intended for **educational and experimental purposes only**.
-
-Predictions generated by the system should not be considered financial advice or used as the sole basis for investment decisions.
-
----
-
-<a id="author"></a>
-## 👨‍💻 Author
-
-**Saad Momin**
-
-B.E. Computer Engineering — AI & ML
-
-### Connect
-
-* GitHub: [SAAD-MOMIN-37](https://github.com/SAAD-MOMIN-37)
-* LinkedIn: [Saad Momin](https://www.linkedin.com/)
-
----
-
-<a id="project-highlights"></a>
-## ⭐ Project Highlights
-
-```text
-Full-Stack AI Application
-        +
-Deep Learning Forecasting
-        +
-GRU + LSTM
-        +
-FastAPI REST Backend
-        +
-React + TypeScript Frontend
-        +
-Git LFS Model Management
-```
-
-If you found this project useful, consider giving the repository a ⭐.
+- **Prices:** Yahoo Finance, fetched with [OpenBB](https://github.com/OpenBB-finance/OpenBB). Yahoo's data is for
+  personal and learning use.
+- **Company list:** Wikipedia, "List of S&P 500 companies".
+- **Charts:** [Lightweight Charts](https://github.com/tradingview/lightweight-charts) by TradingView, Apache 2.0.
+- **Built by** [Saad Momin](https://github.com/SAAD-MOMIN-37).
