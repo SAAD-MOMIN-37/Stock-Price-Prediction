@@ -18,6 +18,7 @@ import argparse
 import io
 import json
 import logging
+import re
 import sys
 import time
 from datetime import date, datetime, time as dtime, timedelta, timezone
@@ -63,6 +64,22 @@ def constituents() -> pd.DataFrame:
     return out.drop_duplicates("symbol").sort_values("symbol").reset_index(drop=True)
 
 
+SHARE_WORDS = re.compile(
+    r"\s*(-\s*)?(\b(Class [A-Z]\d? )?((New York Registry|(Subordinate|Limited|Multiple|Non)[ -]Voting|Voting|Common|Ordinary|"
+    r"(American|Global) Deposit[ao]ry) (Stock|Shares?|Receipts?)\b|Shares? of Beneficial Interest)"
+    r"|\b(Spons\w+ )?AD[RS]s?\b|\bClass [A-Z] (Shares )?Representing|\(each representing).*$"
+    r"|\s*(-\s*)?\b(Class|Series) [A-Z]( Shares| Non-Voting| Voting| Common| Limited| Subordinate)?$"
+    r"|\s+(-\s*)?(Common|Voting)( New| Stcok| \(Canada\))?$", re.IGNORECASE)
+
+
+def tidy(name):
+    """The company's name without the share wording exchanges add: 'Bumble Inc. - common stock' is 'Bumble Inc.'"""
+    out = re.sub(r"\s+", " ", str(name)).strip()
+    while (cut := SHARE_WORDS.sub("", out).strip(" -,")) and cut != out:  # some names carry two layers of it
+        out = cut
+    return out
+
+
 def listed() -> pd.DataFrame:
     """Every common stock and ADR listed on NASDAQ, NYSE, NYSE American and NYSE Arca, from Nasdaq's official symbol
     directory. ETFs, test issues, warrants, rights, units, preferreds and notes are dropped. S&P 500 members keep their
@@ -82,9 +99,7 @@ def listed() -> pd.DataFrame:
     if "Financial Status" in t:  # NASDAQ flags deficient, delinquent and bankrupt issuers; keep normal ones only
         t = t[t["Financial Status"].isna() | (t["Financial Status"] == "N")]
     t["symbol"] = t["sym"].str.replace(".", "-", regex=False).str.strip()  # Yahoo writes BRK.B as BRK-B
-    t["name"] = (t["name"].str.replace(r"\s*-?\s*(Class [A-Z] )?(Common Stock|Ordinary Shares|Common Shares).*$", "", regex=True)
-                 .str.replace(r"\s*-?\s*American Deposit[ao]ry (Shares|Receipts).*$", "", regex=True, case=False)
-                 .str.replace(r"\s+", " ", regex=True).str.strip())
+    t["name"] = t["name"].map(tidy)
     out = t[["symbol", "name", "exchange"]].drop_duplicates("symbol")
     sp = constituents()
     out = out.merge(sp[["symbol", "sector", "industry"]], on="symbol", how="left")

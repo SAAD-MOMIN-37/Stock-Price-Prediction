@@ -352,7 +352,7 @@ tr.chosen th, tr.chosen td { background: var(--wash-faint); font-weight: 700; }
   .presets { grid-template-columns: 1fr 1fr; }
   .presets span { display: none; }
   .mk { padding: 44px 16px; }
-  .mk-grid { grid-template-columns: 1fr; }
+  .mk-grid { grid-template-columns: minmax(0, 1fr); }
   .heat li { flex-basis: 45%; min-height: 104px; }
 }
 

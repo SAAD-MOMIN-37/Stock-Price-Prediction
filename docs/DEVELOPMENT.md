@@ -45,23 +45,25 @@ runs somewhere other than `localhost:3004`.
 
 ## Retrain the model
 
-Needs PyTorch. A GPU helps but the CPU works too. Two steps:
+Needs PyTorch and a GPU: on two T4s the sweep and the final training take several hours, too long for GitHub's free
+runners, so retraining is done by hand. First download the full history with
+`python -m pipeline.fetch --out data --universe all`.
 
 ```bash
 cd training
 pip install -r requirements.txt
 
-# 1. Choose the networks: 14 configurations, then a greedy ensemble search (about 2 hours on an RTX 3050)
-python tune.py --prices ../backend/data/prices.parquet --out ../backend/models
+# 1. Choose the networks, then a greedy ensemble search
+python tune.py --prices ../backend/data/prices.parquet --out ../backend/models --stride 3 --val-stride 2
 
-# 2. Train the chosen recipe, calibrate, score the test months once, and export (about 40 minutes)
+# 2. Train the chosen recipe, calibrate, score the test months once, and export
 python train.py --prices ../backend/data/prices.parquet --out ../backend/models --config ../backend/models/model_config.json --stride 3
 ```
 
 `tune.py` writes `training/tuning.json` (every result) and `backend/models/model_config.json` (the winner, one network
 or an average of several). It only uses the training and validation months. `train.py` writes `trendlens.onnx`,
 `calibration.json`, `report.json` and `backtest.json` into `backend/models`. Commit those files and `model_config.json`:
-the prices workflow uses them as they are, and the weekly retrain reruns step 2 on the newest data.
+the prices workflow uses them as they are.
 
 `python train.py --archs gru,lstm,tcn,transformer` still runs the older, quicker comparison of four default-sized
 networks without the sweep.

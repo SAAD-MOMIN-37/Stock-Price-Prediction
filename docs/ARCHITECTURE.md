@@ -53,7 +53,7 @@ history is then downloaded again.
 | Predict **returns**, not prices | Returns look alike for every company and every year, so one model serves all of them and a price it has never seen cannot break it. |
 | Divide moves by the stock's own **volatility** | A 2% day is huge for a utility and quiet for a chip maker. |
 | Add the **market average** as a second input | Most stocks move with the market. |
-| **Compare** four architectures | GRU, LSTM, a dilated temporal convolution and a small Transformer are trained on the same windows. The lowest validation loss wins; the test months are not used to choose. |
+| **Compare** four architectures | GRU, LSTM, a dilated temporal convolution and a small Transformer are trained on the same windows. The average with the lowest validation loss wins; the test months are not used to choose. |
 | **Calibrate** on 12 months | A second step stretches the range so it holds 8 times in 10 on the validation months. Six months proved too short: a volatile half-year made the ranges too wide afterwards. |
 | **ONNX** for serving | The API and the daily job need only onnxruntime, not PyTorch. |
 | **Static** site | Every forecast is computed by the scheduled job and shipped as JSON. No server, no keys in the browser, nothing to leak. |

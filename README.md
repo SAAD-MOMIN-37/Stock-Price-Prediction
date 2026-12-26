@@ -11,10 +11,10 @@
 </p>
 
 <p>
-  <img alt="Range held on unseen months" src="https://img.shields.io/badge/range%20held-88%20in%20100-2E5AD1?style=flat-square">
+  <img alt="Range held on unseen months" src="https://img.shields.io/badge/range%20held-83%20in%20100-2E5AD1?style=flat-square">
   <img alt="Companies" src="https://img.shields.io/badge/companies-3%2C600%2B-17233E?style=flat-square">
   <img alt="Prices from 2010" src="https://img.shields.io/badge/prices-2010%20to%20today-17233E?style=flat-square">
-  <img alt="Networks compared" src="https://img.shields.io/badge/networks%20compared-14-17233E?style=flat-square">
+  <img alt="Networks compared" src="https://img.shields.io/badge/networks%20compared-11-17233E?style=flat-square">
   <img alt="No server needed" src="https://img.shields.io/badge/site-static%2C%20no%20keys-55627A?style=flat-square">
   <img alt="Hosted on Cloudflare Pages" src="https://img.shields.io/badge/hosted%20on-Cloudflare%20Pages-55627A?style=flat-square&logo=cloudflare&logoColor=white">
 </p>
@@ -71,7 +71,7 @@ Every claim about that range is tested on months the model never saw, next to a 
 ### The chart
 
 <p align="center">
-  <img src="docs/images/chart.png" alt="Nvidia's chart: one year of candles with the 50 and 200-day averages and Bollinger Bands, the 60-day range opening on the right, RSI and MACD panes below, a horizon slider and key statistics" width="100%">
+  <img src="docs/images/chart.png" alt="Nvidia's chart: one year of candles with the 50 and 200-day averages and Bollinger Bands, the 60-day range opening on the right, a horizon slider and key statistics" width="100%">
 </p>
 
 Candles come from [Lightweight Charts](https://github.com/tradingview/lightweight-charts), TradingView's open-source
@@ -96,7 +96,7 @@ close, not exact: the data does not say at which price inside a minute each shar
 ### Check it on the past
 
 <p align="center">
-  <img src="docs/images/lookback.png" alt="Look-back for AMD: the forecast made on 30 September 2026 with the real price drawn in orange inside the range on 55 of 60 days" width="100%">
+  <img src="docs/images/lookback.png" alt="Look-back for AMD: the forecast made on 30 September 2026 with the real price drawn in orange inside the range on 50 of 60 days" width="100%">
 </p>
 
 The forecast here was made by a copy of the model that had not seen anything after 30 September 2026. The orange line
@@ -105,7 +105,7 @@ is what the price really did.
 ### The screener
 
 <p align="center">
-  <img src="docs/images/screener.png" alt="The screener with the Momentum screen applied: 98 companies sorted by one-month change, with sparklines and the model's likely swing" width="100%">
+  <img src="docs/images/screener.png" alt="The screener with the Momentum screen applied: 549 companies sorted by one-month change, with sparklines and the model's likely swing" width="100%">
 </p>
 
 ### The market
@@ -132,55 +132,57 @@ Pick a sector to open the screener filtered to it, or a company to chart it.
 3. **Calibrate.** On twelve months it never trained on, the width is stretched until the range holds 8 times in 10.
 4. **Test once.** It is then scored on the latest six months, which no model or setting was chosen on.
 
-The middle line is the last close. On held-out months no network beat "no change" at guessing direction, so TrendLens
-does not pretend to. The value is in the width: how far a stock is likely to move.
+The middle line is the weak part. On the test months it missed by 15.4% on average, and simply guessing "no change"
+missed by 15.2%, so TrendLens cannot tell you whether a stock will rise or fall. The value is in the width: how far a
+stock is likely to move.
 
 ## How often it is right
 
 <p align="center">
-  <img src="docs/images/accuracy.png" alt="Accuracy section: the range held 88 times in 100, from ±5.8% a week ahead to ±23.4% at 60 days, a little better than a simple rule" width="100%">
+  <img src="docs/images/accuracy.png" alt="Accuracy section: the range held 83 times in 100, from ±7.6% a week ahead to ±30.2% at 60 days, about the same as a simple rule" width="100%">
 </p>
 
-Tested on **34,543 forecasts across 502 companies** made between 24 June and 30 September 2026 and scored against what
+Tested on **249,419 forecasts across 3,648 companies** made between 24 June and 30 September 2026 and scored against what
 really happened. The simple rule is "last close, plus or minus 1.28 × the stock's recent volatility", stretched on the
 same months in the same way.
 
 | Days ahead | Inside TrendLens range | Range width | Inside simple rule | Rule width |
 |---|---|---|---|---|
-| 1 | 82 in 100 | ±2.5% | 83 in 100 | ±2.5% |
-| 5 | 85 in 100 | ±5.8% | 84 in 100 | ±5.7% |
-| 20 | 87 in 100 | ±12.6% | 85 in 100 | ±12.3% |
-| 30 | 87 in 100 | ±15.8% | 85 in 100 | ±15.1% |
-| 60 | 93 in 100 | ±23.4% | 91 in 100 | ±22.6% |
+| 1 | 84 in 100 | ±3.2% | 83 in 100 | ±3.2% |
+| 5 | 85 in 100 | ±7.6% | 84 in 100 | ±7.3% |
+| 20 | 84 in 100 | ±16.8% | 84 in 100 | ±15.9% |
+| 30 | 83 in 100 | ±20.8% | 82 in 100 | ±19.5% |
+| 60 | 82 in 100 | ±30.2% | 80 in 100 | ±28.5% |
 
-Counting both how often the range holds and how wide it is (the interval score), TrendLens is **about 1% better** than
-the simple rule: 0.400 against 0.405, lower is better. That edge is small and honest. The range held 88 times in 100
-against a target of 80, so on these calmer months it was a little too careful.
+Counting both how often the range holds and how wide it is (the interval score), TrendLens is **0.25% better** than the
+simple rule: 0.5807 against 0.5821, lower is better. That is close to a tie, and it is shown as one. The range held 83
+times in 100 against a target of 80. Small companies move far more than large ones, so these ranges are wider than an
+S&P 500-only model would give.
 
 ## Choosing the model
 
-Fourteen networks were trained on 2010 to mid-2025 and compared on the following twelve months, with early stopping on
-each. The three best are averaged, and that average is what runs on the site.
+Eleven networks were trained on 3.3 million examples from more than 3,600 companies, 2010 to mid-2025, on two GPUs, and
+compared on the following twelve months. Five are averaged, and that average is what runs on the site.
 
 | Network | Weights | Validation loss |
 |---|---|---|
-| **Average of the three marked below** | 1.54M | **0.2729** |
-| Simple rule | – | 0.2734 |
-| **LSTM, 3 layers × 192, slower learning** | 840k | 0.2737 |
-| **Transformer, 3 layers, width 128** | 518k | 0.2746 |
-| LSTM, 2 layers × 256 | 905k | 0.2747 |
-| **LSTM, 2 layers × 96** | 185k | 0.2749 |
-| Transformer, 4 layers, width 128 | 914k | 0.2761 |
-| Transformer, 4 layers, width 192 | 1.54M | 0.2761 |
-| Temporal convolution, 6 levels | 409k | 0.2802 |
-| GRU, 2 layers × 96 | 156k | 0.2866 |
-| GRU, 3 layers × 192 | 654k | 0.2887 |
-| LSTM, 3 layers × 192, faster learning | 840k | 0.2924 |
+| **Average of the five marked below** | 7.98M | **0.2747** |
+| Simple rule | – | 0.2754 |
+| **Transformer, 6 layers, width 256** | 4.93M | 0.2791 |
+| **Temporal convolution, 128 channels, 6 levels** | 409k | 0.2792 |
+| **Transformer, 4 layers, width 192** | 1.54M | 0.2793 |
+| Temporal convolution, wide | 1.36M | 0.2798 |
+| Transformer, 3 layers, width 128 | 518k | 0.2807 |
+| **LSTM, 2 layers × 96** | 185k | 0.2825 |
+| GRU, 2 layers × 96 | 156k | 0.2827 |
+| LSTM, 2 layers × 256 | 905k | 0.2829 |
+| **Transformer, 4 layers, width 128** | 914k | 0.2835 |
+| LSTM, 3.3M weights | 3.34M | 0.2854 |
+| LSTM, 3 layers × 192 | 840k | 0.2875 |
 
-Pinball loss in volatility units, lower is better. Four more configurations are in
-[training/tuning.json](training/tuning.json). Bigger was not better: the 1.5M-weight Transformer lost to one a third of
-its size, and most networks started to overfit after their first pass over the data. Only the average of three beat the
-simple rule on the comparison months. Full details are in the [model card](docs/MODEL.md).
+Pinball loss in volatility units, lower is better; every result is in [training/tuning.json](training/tuning.json). No
+single network beat the simple rule on the comparison months, not even the 4.9M-weight Transformer. Only the average of
+five did. Full details are in the [model card](docs/MODEL.md).
 
 ## Fresh data, every half hour
 
@@ -197,7 +199,7 @@ flowchart LR
   Y[Yahoo Finance<br/>via OpenBB] --> P
   P --> D[(prices.parquet<br/>2010 to today)]
   D --> T[training<br/>tune.py + train.py]
-  T --> M[(trendlens.onnx<br/>3-network ensemble)]
+  T --> M[(trendlens.onnx<br/>5-network ensemble)]
   D --> API[FastAPI + onnxruntime]
   M --> API
   API --> E[export_static.py]
@@ -214,7 +216,7 @@ nothing to leak. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each deci
 | Area | Tools |
 |---|---|
 | Data | OpenBB (yfinance provider), pandas, PyArrow; Nasdaq for the company list |
-| Model | PyTorch LSTM and Transformer ensemble, quantile loss, ONNX export |
+| Model | PyTorch Transformer, temporal convolution and LSTM ensemble, quantile loss, ONNX export |
 | Backend | FastAPI, Pydantic v2, onnxruntime, pytest |
 | Frontend | React 18, TypeScript, Vite, Lightweight Charts 5 |
 | Automation | GitHub Actions (prices every 30 minutes, tests, deploy, gitleaks) |
@@ -267,7 +269,7 @@ TrendLens/
 │   ├── scripts/             export_static.py writes the site data
 │   └── tests/               pytest suite
 ├── training/
-│   ├── tune.py              14-network sweep and greedy ensemble search
+│   ├── tune.py              network sweep and greedy ensemble search
 │   ├── train.py             split, train, calibrate, test, export
 │   └── tuning.json          every sweep result
 ├── frontend/src/            Market, Workspace (chart), Screener, ProChart, Accuracy

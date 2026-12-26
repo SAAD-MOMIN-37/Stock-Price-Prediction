@@ -1,20 +1,42 @@
 {
  "members": [
   {
-   "name": "lstm-large-slow",
-   "arch": "lstm",
-   "hidden": 192,
-   "layers": 3,
-   "lr": 0.001,
+   "name": "transformer-xxl",
+   "arch": "transformer",
+   "d": 256,
+   "layers": 6,
+   "heads": 8,
+   "ff": 1024,
+   "lr": 0.0005,
+   "dropout": 0.2,
    "epochs": 1
   },
   {
-   "name": "transformer-medium",
+   "name": "tcn-large",
+   "arch": "tcn",
+   "ch": 128,
+   "levels": 6,
+   "epochs": 2
+  },
+  {
+   "name": "transformer-large",
    "arch": "transformer",
    "d": 128,
-   "layers": 3,
+   "layers": 4,
    "heads": 8,
-   "ff": 256,
+   "ff": 512,
+   "dropout": 0.2,
+   "epochs": 1
+  },
+  {
+   "name": "transformer-xl-slow",
+   "arch": "transformer",
+   "d": 192,
+   "layers": 4,
+   "heads": 8,
+   "ff": 512,
+   "lr": 0.001,
+   "dropout": 0.2,
    "epochs": 1
   },
   {
@@ -25,10 +47,10 @@
    "epochs": 1
   }
  ],
- "val_loss": 0.27289,
- "single_best": "lstm-large-slow",
- "single_best_loss": 0.27374,
- "simple_rule_loss": 0.27344,
+ "val_loss": 0.27473,
+ "single_best": "transformer-xxl",
+ "single_best_loss": 0.27908,
+ "simple_rule_loss": 0.27536,
  "val_window": [
   "2025-06-24",
   "2026-06-24"

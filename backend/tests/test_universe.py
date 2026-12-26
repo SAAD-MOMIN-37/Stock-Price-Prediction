@@ -35,3 +35,21 @@ def test_sectors_are_filled_only_where_missing():
     got = add_sectors(c, p)
     assert got["sector"].tolist() == ["Information Technology", "Energy", "Unclassified"]
     assert got["industry"].tolist() == ["Phones", "NYSE", "NYSE"]
+
+
+def test_share_wording_is_removed_from_names():
+    from pipeline.fetch import tidy
+
+    for raw, name in {
+        "Galaxy Digital Inc. - Class A common stock": "Galaxy Digital Inc.",
+        "Brookfield Corporation Ltd. Class A Limited Voting Shares": "Brookfield Corporation Ltd.",
+        "ASML Holding N.V. - New York Registry Shares": "ASML Holding N.V.",
+        "Ascendis Pharma A/S - Ordinary Share": "Ascendis Pharma A/S",
+        "Bar Harbor Bankshares, Inc.": "Bar Harbor Bankshares, Inc.",
+        "New Oriental Group, Inc. Sponsored ADR representing 10 Ordinary Share (Cayman Islands)": "New Oriental Group, Inc.",
+        "First Commonwealth Financial Corporation": "First Commonwealth Financial Corporation",
+        "BRP Inc. - Common": "BRP Inc.",
+        "CoinShares PLC": "CoinShares PLC",
+        "Alphabet Inc. (Class A)": "Alphabet Inc. (Class A)",
+    }.items():
+        assert tidy(raw) == name

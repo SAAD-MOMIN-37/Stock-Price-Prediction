@@ -269,7 +269,7 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
                   In {horizon} trading {horizon === 1 ? 'day' : 'days'} {s.s} will most likely be between <strong>{money(view.low)}</strong> and <strong>{money(view.high)}</strong>
                   {Math.abs(view.move) < 0.05
                     ? <>, a swing of about ±{(((view.high - view.low) / 2 / view.last) * 100).toFixed(1)}%.</>
-                    : <>. The middle guess is {money(view.mid)}, <span className={view.move >= 0 ? 'up' : 'down'}>{view.move >= 0 ? 'up' : 'down'} {Math.abs(view.move).toFixed(1)}%</span>.</>}
+                    : <>. The middle guess is {money(view.mid)}, <span className={view.move >= 0 ? 'up' : 'down'}>{view.move >= 0 ? 'up' : 'down'} {Math.abs(view.move).toFixed(1)}%</span>, but in tests it did no better than guessing “no change”, so go by the range.</>}
                 </p>
                 <div className="ruler">
                   <label htmlFor="h">How far ahead: {horizon} trading {horizon === 1 ? 'day' : 'days'}</label>
@@ -302,7 +302,7 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
                 <div><dt>200-day average</dt><dd>{row.a200 ? 'Price above' : 'Price below'}</dd></div>
               </dl>
             )}
-            <p className="note">{!row || row.sp ? 'Prices refresh every 30 minutes while the US market is open, about 15 minutes delayed.' : 'Prices refresh after every US market close.'} Ranges come from a model checked on months it never saw. A learning project, not financial advice.</p>
+            <p className="note">{!row || row.sp ? 'Prices refresh after every close; S&amp;P 500 prices also refresh every 30 minutes while the US market is open, about 15 minutes delayed.' : 'Prices refresh after every US market close.'} Ranges come from a model checked on months it never saw. A learning project, not financial advice.</p>
           </>
         )}
       </main>

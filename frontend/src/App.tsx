@@ -114,7 +114,7 @@ export default function App() {
         <main id="main">
           <section className="hero" aria-labelledby="hero-h">
             <div className="hero-text">
-              <h1 id="hero-h">Charts, a screener and an honest 60-day range for thousands of US stocks.</h1>
+              <h1 id="hero-h">Charts, a screener and an honest 60&#8209;day range for thousands of US stocks.</h1>
               <p>
                 Daily and minute candles with the indicators traders use, a heatmap of the whole market, filters across {rows.length ? rows.length.toLocaleString('en-US') : 'thousands of'} companies, and a model that draws where each price will
                 most likely be, checked on months it never saw.{meta && (meta.intraday && meta.fetched_at
@@ -166,7 +166,7 @@ export default function App() {
                         <tr key={k} className={members.has(k) ? 'chosen' : undefined}>
                           <th scope="row">{modelName(k)}{members.has(k) && ' (used)'}</th>
                           <td>{v.val_loss.toFixed(4)}</td>
-                          <td>{v.params ? `${Math.round(v.params / 1000)}k weights` : '–'}</td>
+                          <td>{v.params ? v.params >= 1e6 ? `${(v.params / 1e6).toFixed(1)}M weights` : `${Math.round(v.params / 1000)}k weights` : '–'}</td>
                         </tr>
                       ))}
                     </tbody>
