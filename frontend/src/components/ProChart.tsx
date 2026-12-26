@@ -6,10 +6,11 @@ import {
 import { bollinger, ema, macd, rsi, sma } from '../lib/indicators'
 import { tradingDaysAfter, type Series } from '../lib/data'
 import { money } from '../lib/format'
+import { dayAndClock, isoDay, type Bars } from '../lib/minutes'
 
 export type Overlay = 'sma20' | 'sma50' | 'sma200' | 'ema12' | 'ema26' | 'bb'
-export type Study = 'volume' | 'rsi' | 'macd'
-export type Mode = 'ahead' | 'back' | 'compare'
+export type Study = 'volume' | 'profile' | 'rsi' | 'macd'
+export type Mode = 'ahead' | 'back' | 'compare' | 'minutes'
 
 const C = {
   sheet: '#F8FBF6', grid: '#E3ECDF', axis: '#A9C7A4', text: '#55627A', ink: '#17233E', pencil: '#2E5AD1',
@@ -21,8 +22,9 @@ export const OVERLAY_COLOURS: Record<Overlay, string> = {
 const PANE = 130
 export const COMPARE_COLOURS = ['#17233E', '#2E5AD1', '#C2410C', '#1C7546']
 
-const t = (d: string) => d as Time
-const line = (dates: string[], ys: number[]) => dates.map((d, i) => Number.isFinite(ys[i]) ? { time: t(d), value: ys[i] } : { time: t(d) })
+const t = (d: string | number) => d as Time
+const stamp = (d: string | number) => typeof d === 'number' ? dayAndClock(d) : d
+const line = (dates: (string | number)[], ys: number[]) => dates.map((d, i) => Number.isFinite(ys[i]) ? { time: t(d), value: ys[i] } : { time: t(d) })
 
 /** Fills the space between two price lines over future dates: the likely range. */
 class Band implements ISeriesPrimitive<Time> {
@@ -64,10 +66,53 @@ class Band implements ISeriesPrimitive<Time> {
   }
 }
 
-export interface Legend { date: string; o?: number; h?: number; l?: number; c?: number; v?: number; compare?: { s: string; v: number }[] }
+/** Volume by price: how many shares changed hands at each price over the candles shown. Every candle's volume is spread
+ *  evenly over its low-to-high range, because the data does not say at which exact price each share traded. */
+export function volumeByPrice(low: number[], high: number[], vol: number[], rows = 36) {
+  const lo = Math.min(...low), hi = Math.max(...high), step = (hi - lo) / rows || 1
+  const sum = new Array<number>(rows).fill(0)
+  low.forEach((l, i) => {
+    const a = Math.min(Math.floor((l - lo) / step), rows - 1), b = Math.min(Math.floor((high[i] - lo) / step), rows - 1)
+    for (let k = a; k <= b; k++) sum[k] += vol[i] / (b - a + 1)
+  })
+  return { lo, step, sum, top: sum.indexOf(Math.max(...sum)) }
+}
+
+/** Draws the volume by price as bars from the left edge. The busiest price is darker. */
+class Profile implements ISeriesPrimitive<Time> {
+  private p: SeriesAttachedParameter<Time> | null = null
+  constructor(private v: ReturnType<typeof volumeByPrice>) {}
+  attached(p: SeriesAttachedParameter<Time>) { this.p = p }
+  detached() { this.p = null }
+  updateAllViews() {}
+  paneViews() {
+    return [{
+      zOrder: () => 'bottom' as const,
+      renderer: () => ({
+        draw: (target: { useBitmapCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; horizontalPixelRatio: number; verticalPixelRatio: number; bitmapSize: { width: number } }) => void) => void }) => {
+          const p = this.p, { lo, step, sum, top } = this.v
+          if (!p || !sum[top]) return
+          target.useBitmapCoordinateSpace(({ context: ctx, verticalPixelRatio: vr, bitmapSize }) => {
+            sum.forEach((v, i) => {
+              const a = p.series.priceToCoordinate(lo + step * (i + 1)), b = p.series.priceToCoordinate(lo + step * i)
+              if (a == null || b == null) return
+              ctx.fillStyle = i === top ? 'rgba(183,121,31,.55)' : 'rgba(183,121,31,.24)'
+              ctx.fillRect(0, a * vr, (v / sum[top]) * bitmapSize.width * 0.24, Math.max((b - a) * vr - 1, 1))
+            })
+          })
+        },
+      }),
+    }]
+  }
+}
+
+export interface Legend { date: string; o?: number; h?: number; l?: number; c?: number; v?: number; prev?: number; compare?: { s: string; v: number }[] }
 
 interface Props {
   s: Series
+  minutes?: Bars | null        // bars to draw instead of the daily ones, in 'minutes' mode
+  future?: number[]            // times still hidden during a replay, so the chart keeps its width
+  prevClose?: number | null    // the close before the day shown, drawn as a dashed line
   bars: number                 // how many recent candles to show
   type: 'candles' | 'line'
   overlays: Overlay[]
@@ -78,7 +123,7 @@ interface Props {
   label: string
 }
 
-export default function ProChart({ s, bars, type, overlays, studies, mode, horizon, others, label }: Props) {
+export default function ProChart({ s, minutes = null, future, prevClose = null, bars, type, overlays, studies, mode, horizon, others, label }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const chart = useRef<IChartApi | null>(null)
   const [legend, setLegend] = useState<Legend | null>(null)
@@ -102,16 +147,18 @@ export default function ProChart({ s, bars, type, overlays, studies, mode, horiz
     if (!c) return
     for (const p of [...c.panes()].reverse()) for (const se of p.getSeries()) c.removeSeries(se)
 
-    const n = Math.min(bars, s.t.length)
-    const start = s.t.length - n
-    const dates = s.t.slice(start)
+    const p: Omit<Bars, 't'> & { t: (string | number)[] } = minutes ?? s
+    const n = Math.min(bars, p.t.length)
+    const start = p.t.length - n
+    const dates = p.t.slice(start)
+    c.applyOptions({ timeScale: { timeVisible: !!minutes, secondsVisible: false, minBarSpacing: minutes ? 0.4 : 2 } })
     const sl = (xs: number[]) => xs.slice(start)
     const key: { series: ISeriesApi<'Candlestick' | 'Line' | 'Area'> | null } = { series: null }
     const cmp: { s: string; api: ISeriesApi<'Line'> }[] = []
 
     if (mode === 'compare') {
       const all = [s, ...others]
-      const common = dates.filter(d => all.every(x => x.t.includes(d)))
+      const common = s.t.slice(start).filter(d => all.every(x => x.t.includes(d)))
       all.forEach((x, k) => {
         const by = new Map(x.t.map((d, i) => [d, x.c[i]]))
         const base = by.get(common[0])!
@@ -124,16 +171,19 @@ export default function ProChart({ s, bars, type, overlays, studies, mode, horiz
       })
       cmp[0]?.api.createPriceLine({ price: 0, color: C.axis, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
     } else {
-      const closes = s.c
+      const closes = p.c
       if (type === 'candles') {
         const api = c.addSeries(CandlestickSeries, { upColor: C.up, downColor: C.down, wickUpColor: C.up, wickDownColor: C.down, borderVisible: false, priceLineColor: C.ink })
-        api.setData(dates.map((d, i) => ({ time: t(d), open: s.o[start + i], high: s.h[start + i], low: s.l[start + i], close: s.c[start + i] })))
+        api.setData(dates.map((d, i) => ({ time: t(d), open: p.o[start + i], high: p.h[start + i], low: p.l[start + i], close: p.c[start + i] })))
         key.series = api
       } else {
         const api = c.addSeries(AreaSeries, { lineColor: C.ink, lineWidth: 2, topColor: 'rgba(23,35,62,.12)', bottomColor: 'rgba(23,35,62,0)', priceLineColor: C.ink })
         api.setData(line(dates, sl(closes)))
         key.series = api
       }
+      if (future?.length) key.series.setData([...key.series.data(), ...future.map(d => ({ time: t(d) }))] as never)
+      if (studies.includes('profile')) key.series.attachPrimitive(new Profile(volumeByPrice(sl(p.l), sl(p.h), sl(p.v))))
+      if (minutes && prevClose != null) key.series.createPriceLine({ price: prevClose, color: C.text, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: 'Previous close' })
       // Overlays use the full history so the first visible values are already warmed up.
       const add = (ys: number[], color: string, width = 1.5, style = LineStyle.Solid) => {
         const api = c.addSeries(LineSeries, { color, lineWidth: width as 1, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false })
@@ -166,7 +216,7 @@ export default function ProChart({ s, bars, type, overlays, studies, mode, horiz
 
       if (studies.includes('volume')) {
         const vol = c.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false })
-        vol.setData(dates.map((d, i) => ({ time: t(d), value: s.v[start + i], color: s.c[start + i] >= s.o[start + i] ? 'rgba(28,117,70,.28)' : 'rgba(176,42,34,.28)' })))
+        vol.setData(dates.map((d, i) => ({ time: t(d), value: p.v[start + i], color: p.c[start + i] >= p.o[start + i] ? 'rgba(28,117,70,.28)' : 'rgba(176,42,34,.28)' })))
         c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
       }
       let pane = 1
@@ -191,28 +241,27 @@ export default function ProChart({ s, bars, type, overlays, studies, mode, horiz
     }
     c.timeScale().fitContent()
 
-    const byDate = new Map(s.t.map((d, i) => [d, i]))
+    const byDate = new Map(p.t.map((d, i) => [d, i]))
+    const at = (i: number): Legend => ({ date: stamp(p.t[i]), o: p.o[i], h: p.h[i], l: p.l[i], c: p.c[i], v: p.v[i], prev: p.c[i - 1] })
     const lastLegend = (): Legend => {
-      const i = s.t.length - 1
-      return { date: s.t[i], o: s.o[i], h: s.h[i], l: s.l[i], c: s.c[i], v: s.v[i] }
+      return at(p.t.length - 1)
     }
     setLegend(mode === 'compare' ? null : lastLegend())
-    const onMove = (p: Parameters<Parameters<IChartApi['subscribeCrosshairMove']>[0]>[0]) => {
-      if (!p.time) { setLegend(mode === 'compare' ? null : lastLegend()); return }
-      const d = typeof p.time === 'string' ? p.time : new Date((p.time as UTCTimestamp) * 1000).toISOString().slice(0, 10)
+    const onMove = (ev: Parameters<Parameters<IChartApi['subscribeCrosshairMove']>[0]>[0]) => {
+      if (!ev.time) { setLegend(mode === 'compare' ? null : lastLegend()); return }
+      const d = typeof ev.time === 'string' ? ev.time : minutes ? ev.time as UTCTimestamp : isoDay(ev.time as UTCTimestamp)
       if (mode === 'compare') {
-        setLegend({ date: d, compare: cmp.map(x => ({ s: x.s, v: (p.seriesData.get(x.api) as { value?: number } | undefined)?.value ?? NaN })) })
+        setLegend({ date: String(d), compare: cmp.map(x => ({ s: x.s, v: (ev.seriesData.get(x.api) as { value?: number } | undefined)?.value ?? NaN })) })
         return
       }
       const i = byDate.get(d)
-      setLegend(i == null ? { date: d } : { date: d, o: s.o[i], h: s.h[i], l: s.l[i], c: s.c[i], v: s.v[i] })
+      setLegend(i == null ? { date: stamp(d) } : at(i))
     }
     c.subscribeCrosshairMove(onMove)
     return () => c.unsubscribeCrosshairMove(onMove)
-  }, [s, bars, type, overlays, studies, mode, horizon, others])
+  }, [s, minutes, future, prevClose, bars, type, overlays, studies, mode, horizon, others])
 
-  const prev = legend?.date ? s.t.indexOf(legend.date) : -1
-  const chg = prev > 0 && legend?.c != null ? legend.c / s.c[prev - 1] - 1 : null
+  const chg = legend?.prev && legend.c != null ? legend.c / legend.prev - 1 : null
   return (
     <figure className="pro" aria-label={label}>
       <div className="pro-legend" aria-hidden="true">
@@ -232,7 +281,7 @@ export default function ProChart({ s, bars, type, overlays, studies, mode, horiz
           </>
         ) : legend ? <span className="lg-date">{legend.date} · forecast</span> : null}
       </div>
-      <div className="pro-box" ref={box} style={{ ['--extra' as string]: `${mode === 'compare' ? 0 : studies.filter(x => x !== 'volume').length * PANE}px` }} />
+      <div className="pro-box" ref={box} style={{ ['--extra' as string]: `${mode === 'compare' ? 0 : studies.filter(x => x === 'rsi' || x === 'macd').length * PANE}px` }} />
       <figcaption className="sr">{label}. Last close {money(s.c[s.c.length - 1])}.</figcaption>
     </figure>
   )

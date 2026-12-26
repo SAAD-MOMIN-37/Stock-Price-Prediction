@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ProChart, { COMPARE_COLOURS, OVERLAY_COLOURS, type Mode, type Overlay, type Study } from './ProChart'
 import { loadSeries, type Meta, type Row, type Series } from '../lib/data'
+import { STEPS, clock, dayAndClock, isoDay, loadMinutes, stepName, view as minuteView, type Minutes, type Span, type Step } from '../lib/minutes'
 import { compact, longDate, money, nyTime, pct, pctChange, tone } from '../lib/format'
 
-const RANGES = [{ k: '3M', n: 63 }, { k: '6M', n: 126 }, { k: '1Y', n: 252 }, { k: '2Y', n: 504 }] as const
+const RANGES = [{ k: '1M', n: 21 }, { k: '3M', n: 63 }, { k: '6M', n: 126 }, { k: '1Y', n: 252 }, { k: '2Y', n: 504 }] as const
 const OVERLAYS: { k: Overlay; label: string }[] = [
   { k: 'sma20', label: '20-day average' }, { k: 'sma50', label: '50-day average' }, { k: 'sma200', label: '200-day average' },
   { k: 'ema12', label: 'EMA 12' }, { k: 'ema26', label: 'EMA 26' }, { k: 'bb', label: 'Bollinger Bands' },
 ]
-const STUDIES: { k: Study; label: string }[] = [{ k: 'volume', label: 'Volume' }, { k: 'rsi', label: 'RSI (14)' }, { k: 'macd', label: 'MACD' }]
+const STUDIES: { k: Study; label: string }[] = [{ k: 'volume', label: 'Volume' }, { k: 'profile', label: 'Volume by price' }, { k: 'rsi', label: 'RSI (14)' }, { k: 'macd', label: 'MACD' }]
 const MAX = 60
 
 export function LiveTag({ meta, date }: { meta: Meta | null; date: string }) {
@@ -18,7 +19,7 @@ export function LiveTag({ meta, date }: { meta: Meta | null; date: string }) {
     : <p className="live closed">Close on {longDate(date)}</p>
 }
 
-function usePref<T>(key: string, init: T) {
+export function usePref<T>(key: string, init: T) {
   const [v, setV] = useState<T>(() => { try { const s = localStorage.getItem(key); return s ? JSON.parse(s) as T : init } catch { return init } })
   useEffect(() => { localStorage.setItem(key, JSON.stringify(v)) }, [key, v])
   return [v, setV] as const
@@ -40,6 +41,9 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
   const [studies, setStudies] = usePref<Study[]>('tl.studies', ['volume'])
   const [mode, setMode] = useState<Mode>('ahead')
   const [horizon, setHorizon] = useState(30)
+  const [span, setSpan] = usePref<Span>('tl.span', '1D')
+  const [steps, setSteps] = usePref<Record<Span, Step>>('tl.steps', { '1D': 1, '5D': 5 })
+  const [mins, setMins] = useState<{ s: string; m: Minutes | null } | null>(null)  // m is null when there are none
   const [cmpSyms, setCmpSyms] = useState<string[]>([])
   const [others, setOthers] = useState<Series[]>([])
   const [menu, setMenu] = useState(false)
@@ -51,6 +55,12 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
     setS(null); setError('')
     loadSeries(symbol).then(setS).catch(() => setError(`There is no data for ${symbol}. Pick a company from the list.`))
   }, [symbol])
+  useEffect(() => {
+    if (mode !== 'minutes' || mins?.s === symbol) return
+    let live = true
+    loadMinutes(symbol).then(m => live && setMins({ s: symbol, m })).catch(() => live && setMins({ s: symbol, m: null }))
+    return () => { live = false }
+  }, [symbol, mode, mins])
   useEffect(() => {
     Promise.all(cmpSyms.map(loadSeries)).then(setOthers).catch(() => setOthers([]))
   }, [cmpSyms])
@@ -86,6 +96,37 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
     if (!bt) return null
     return { bt, inside: bt.actual.filter((a, i) => a >= bt.low[i] && a <= bt.high[i]).length }
   }, [s])
+
+  const intraday = useMemo(() => {
+    if (mode !== 'minutes' || !s || mins?.s !== s.s || !mins.m?.five.t.length) return null
+    const v = minuteView(mins.m, span, steps[span])
+    const from = v.bars.t.length - v.show, day = isoDay(v.bars.t[from]), end = v.bars.t.length - 1
+    const before = s.t.filter(d => d < day).length - 1
+    const last = v.bars.c[end], prev = before >= 0 ? s.c[before] : null
+    // The end of the last bar, which is when its closing price was reached.
+    const lastMinute = mins.m.one.t[mins.m.one.t.length - 1] + 60
+    return { ...v, day, last, prev, until: clock(lastMinute), lastDay: isoDay(lastMinute), high: Math.max(...v.bars.h.slice(from)), low: Math.min(...v.bars.l.slice(from)), open: v.bars.o[from] }
+  }, [mode, s, mins, span, steps])
+  // Replay: hide the later candles and bring them back one at a time.
+  const total = intraday?.show ?? 0
+  const [at, setAt] = useState<number | null>(null)
+  const [playing, setPlaying] = useState(false)
+  useEffect(() => { setAt(null); setPlaying(false) }, [symbol, mode, span, steps])
+  useEffect(() => {
+    if (!playing) return
+    const id = setInterval(() => setAt(a => Math.min((a ?? 0) + 1, total)), 220)
+    return () => clearInterval(id)
+  }, [playing, total])
+  useEffect(() => { if (at != null && at >= total) setPlaying(false) }, [at, total])
+  const cut = useMemo(() => {
+    if (!intraday || at == null) return null
+    const b = intraday.bars, end = b.t.length - intraday.show + at
+    return {
+      bars: { t: b.t.slice(0, end), o: b.o.slice(0, end), h: b.h.slice(0, end), l: b.l.slice(0, end), c: b.c.slice(0, end), v: b.v.slice(0, end) },
+      future: b.t.slice(end), last: b.c[end - 1], time: b.t[end - 1],
+    }
+  }, [intraday, at])
+  const noMinutes = mode === 'minutes' && mins?.s === symbol && !mins.m?.five.t.length
 
   const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter(y => y !== x) : [...xs, x])
   const addCompare = (v: string) => {
@@ -142,8 +183,14 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
 
             <div className="toolbar" role="toolbar" aria-label="Chart settings">
               <div className="seg" role="group" aria-label="Time range">
-                {RANGES.map(r => <button key={r.k} aria-pressed={bars === r.n} onClick={() => setBars(r.n)}>{r.k}</button>)}
+                {(['1D', '5D'] as const).map(k => <button key={k} aria-pressed={mode === 'minutes' && span === k} onClick={() => { setSpan(k); setMode('minutes') }}>{k}</button>)}
+                {RANGES.map(r => <button key={r.k} aria-pressed={mode !== 'minutes' && bars === r.n} onClick={() => { setBars(r.n); if (mode === 'minutes') setMode('ahead') }}>{r.k}</button>)}
               </div>
+              {mode === 'minutes' && (
+                <div className="seg" role="group" aria-label="Length of each candle">
+                  {STEPS[span].map(x => <button key={x} aria-pressed={steps[span] === x} onClick={() => setSteps({ ...steps, [span]: x })}>{stepName(x)}</button>)}
+                </div>
+              )}
               <div className="seg" role="group" aria-label="Chart type">
                 <button aria-pressed={type === 'candles'} onClick={() => setType('candles')} disabled={mode === 'compare'}>Candles</button>
                 <button aria-pressed={type === 'line'} onClick={() => setType('line')} disabled={mode === 'compare'}>Line</button>
@@ -157,9 +204,9 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
                     <p>On the price</p>
                     {OVERLAYS.map(o => (
                       <label key={o.k}><input type="checkbox" checked={overlays.includes(o.k)} onChange={() => setOverlays(toggle(overlays, o.k))} />
-                        <i style={{ background: OVERLAY_COLOURS[o.k] }} />{o.label}</label>
+                        <i style={{ background: OVERLAY_COLOURS[o.k] }} />{mode === 'minutes' ? o.label.replace('-day', '-candle') : o.label}</label>
                     ))}
-                    <p>Below the chart</p>
+                    <p>Volume and momentum</p>
                     {STUDIES.map(o => (
                       <label key={o.k}><input type="checkbox" checked={studies.includes(o.k)} onChange={() => setStudies(toggle(studies, o.k))} />{o.label}</label>
                     ))}
@@ -188,8 +235,31 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
               </ul>
             )}
 
-            <ProChart s={s} bars={bars} type={type} overlays={overlays} studies={studies} mode={mode} horizon={horizon} others={mode === 'compare' ? others : []}
-              label={mode === 'compare' ? `Percent change of ${[s.s, ...cmpSyms].join(', ')}` : `${s.n} daily prices`} />
+            {noMinutes && <p className="wait">There are no minute prices for {s.s} right now, so this is the daily chart. They return with the next price update.</p>}
+            <ProChart s={s} minutes={cut?.bars ?? intraday?.bars} future={cut?.future} prevClose={span === '1D' ? intraday?.prev : null} bars={cut ? at! : intraday?.show ?? bars} type={type} overlays={overlays} studies={studies} mode={mode} horizon={horizon} others={mode === 'compare' ? others : []}
+              label={mode === 'compare' ? `Percent change of ${[s.s, ...cmpSyms].join(', ')}` : mode === 'minutes' && intraday ? `${s.n}, ${stepName(steps[span])} candles` : `${s.n} daily prices`} />
+
+            {intraday && (
+              <div className="fc">
+                <div className="replay">
+                  <button className="tb" onClick={() => {
+                    if (playing) { setPlaying(false); return }
+                    if (at == null || at >= total) setAt(1)
+                    setPlaying(true)
+                  }}>{playing ? 'Pause' : at == null ? 'Replay the candles' : at >= total ? 'Play again' : 'Continue'}</button>
+                  {at != null && <>
+                    <label className="sr" htmlFor="rp">Position in the replay</label>
+                    <input id="rp" type="range" min={1} max={total} value={at} onChange={e => { setPlaying(false); setAt(+e.target.value) }} />
+                    <button className="tb" onClick={() => { setPlaying(false); setAt(null) }}>Show everything</button>
+                  </>}
+                </div>
+                {cut ? <p className="reading">{dayAndClock(cut.time)}: <strong>{money(cut.last)}</strong>{intraday.prev != null && <>, <span className={tone(cut.last - intraday.prev)}>{pct(cut.last / intraday.prev - 1, 2)}</span> from the close before</>}.</p> : <p className="reading" aria-live="polite">
+                  {span === '1D' ? <>On {longDate(intraday.day)}</> : <>From {longDate(intraday.day)} to {longDate(intraday.lastDay)}</>} {s.s} opened at {money(intraday.open)} and moved between <strong>{money(intraday.low)}</strong> and <strong>{money(intraday.high)}</strong>.
+                  {intraday.prev != null && <> At {intraday.until} it was {money(intraday.last)}, <span className={tone(intraday.last - intraday.prev)}>{pct(intraday.last / intraday.prev - 1, 2)}</span> from the close before.</>}
+                </p>}
+                <p className="legend">Times are New York time. The 60-day range is worked out from daily prices, so it is on the longer charts.</p>
+              </div>
+            )}
 
             {mode === 'ahead' && (
               <div className="fc">

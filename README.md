@@ -22,7 +22,7 @@
 </div>
 
 TrendLens is a free, open charting site for every S&P 500 company. It has candlestick charts with the usual indicators,
-a stock screener, a sector map of the market, a watchlist, and side-by-side comparison. On top of the chart it draws
+a stock screener, a heatmap of the whole market, a watchlist, and side-by-side comparison. On top of the chart it draws
 where each price is **likely to be over the next 60 trading days**, as a shaded range rather than a single number.
 Every claim about that range is tested on months the model never saw, next to a simple rule it has to beat.
 
@@ -55,9 +55,11 @@ Every claim about that range is tested on months the model never saw, next to a 
 
 | | |
 |---|---|
-| **Read a chart** | Daily candles or a line, volume, and indicators you can switch on and off: SMA 20/50/200, EMA 12/26, Bollinger Bands, RSI and MACD in their own panes. |
+| **Read a chart** | Minute candles for the last day and the last five days (1, 5, 15, 30 or 60 minutes each), and daily candles for one month to two years. Volume, volume by price, and indicators you can switch on and off: SMA 20/50/200, EMA 12/26, Bollinger Bands, RSI and MACD in their own panes. |
 | **See a likely range** | A low, a middle and a high for each of the next 60 trading days, built to hold the real price 8 times in 10. A slider reads it out in plain words. |
 | **Check it on the past** | See the forecast a held-out copy of the model made months ago, with what the price really did drawn inside it. |
+| **Replay a day** | Hide the later candles and play the day forward one candle at a time, or drag to any moment. |
+| **See the whole market at once** | A heatmap with a tile for every company, sized by company value or money traded and coloured by the change over a day to a year, or by the model's risk. Zoom into a sector, find a company, or switch to colours that work with red-green colour blindness. |
 | **Screen 502 companies** | Filter by sector, price, recent change, RSI, the 200-day average, volume, distance from the 52-week high and the model's likely swing. Five ready-made screens. |
 | **Scan the market** | A sector map coloured by the day's move, the biggest rises and falls, and the calmest and most volatile stocks by the model. |
 | **Keep a watchlist and compare** | Star companies (saved in your browser) and put up to four on one chart, as percentage change from the same day. |
@@ -73,6 +75,21 @@ Every claim about that range is tested on months the model never saw, next to a 
 Candles come from [Lightweight Charts](https://github.com/tradingview/lightweight-charts), TradingView's open-source
 library. The blue fan on the right is the forecast. Below the chart: one-week to one-year returns, the 52-week range,
 volatility, RSI, average volume, the model's risk rank and the position against the 200-day average.
+
+### Minute candles
+
+<p align="center">
+  <img src="docs/images/minutes.png" alt="Nvidia on 24 December 2026 in one-minute candles, with volume by price along the left edge and the previous close as a dashed line" width="100%">
+</p>
+
+The bars along the left show how much was traded at each price. They are worked out from one-minute candles, so they are
+close, not exact: the data does not say at which price inside a minute each share changed hands.
+
+### The heatmap
+
+<p align="center">
+  <img src="docs/images/heatmap.png" alt="Heatmap of the S&P 500 on 24 December 2026: tiles grouped by sector, sized by company value, green for rises and red for falls" width="100%">
+</p>
 
 ### Check it on the past
 

@@ -25,7 +25,7 @@ flowchart LR
 
 | Workflow | When | What it does |
 |---|---|---|
-| `daily.yml` (Prices and deploy) | Every 30 minutes, 9:30 to 16:15 New York, and 22:30 UTC on weekdays; on every push to `main` | Downloads the last 10 days of prices and merges them into the cached history, runs the tests, rebuilds the site data with the saved model and deploys. During trading hours the last candle is today's price so far. |
+| `daily.yml` (Prices and deploy) | Every 30 minutes, 9:30 to 16:15 New York, and 22:30 UTC on weekdays; on every push to `main` | Downloads the last 10 days of prices and merges them into the cached history, downloads the last week of one-minute prices, runs the tests, rebuilds the site data with the saved model and deploys. During trading hours the last candle is today's price so far. |
 | `retrain.yml` (Weekly retrain) | Saturday 06:00 UTC | Retrains the chosen architecture on all history up to Friday's close, recalibrates, re-scores on the latest six months, checks the result against limits, commits the model and deploys. |
 | `secrets.yml` | Every push and pull request | gitleaks over the full history. |
 
@@ -67,13 +67,14 @@ forecasts on the site. "Check it on the past" uses the held-out copy, which neve
 | Path | What it does |
 |---|---|
 | `backend/pipeline/fetch.py` | Company list and daily prices; merges recent days; records whether today's bar is still trading. |
+| `backend/pipeline/intraday.py` | One-minute prices for the last five trading days, for the 1D and 5D charts. The model does not use them. If the download fails, the site updates with the previous minutes. |
 | `backend/app/features.py` | Returns, market average, model inputs, calibration and decoding to prices. Used by training and serving. |
 | `backend/app/indicators.py` | SMA, EMA, RSI, MACD, Bollinger Bands and the screener statistics. Mirrored in `frontend/src/lib/indicators.ts`. |
 | `training/train.py` | Builds the split, compares architectures, trains, calibrates, scores, exports ONNX and the JSON reports. `--quick` skips the comparison. |
 | `backend/app/forecaster.py` | Loads the model and prices once; screener rows, ranges and the sector overview. |
 | `backend/app/router.py` | `/predict`, `/backtest`, `/report`, `/screener`, `/indicators`, `/compare`, `/overview`, `/search`, `/companies`. |
-| `backend/scripts/export_static.py` | Writes `index.json` (screener), `c/<TICKER>.json` (two years of candles and the range), `overview.json`, `report.json`, `meta.json`. |
-| `frontend/src` | Markets page, chart workspace, screener, accuracy and method sections. |
+| `backend/scripts/export_static.py` | Writes `index.json` (screener), `c/<TICKER>.json` (two years of candles and the range), `i/<TICKER>.json` (one-minute bars for the last day, five-minute bars for five days), `overview.json`, `report.json`, `meta.json`. |
+| `frontend/src` | Markets page, chart workspace, heatmap, screener, accuracy and method sections. |
 
 ## Security
 

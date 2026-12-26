@@ -71,6 +71,13 @@ jobs:
         run: |
           if [ -f data/prices.parquet ]; then python -m pipeline.fetch --out data --days 10; else python -m pipeline.fetch --out data; fi
 
+      # Minute charts are an extra: if this download fails, the site still updates with the previous minutes.
+      - name: Download minute prices
+        if: steps.gate.outputs.run == 'yes'
+        continue-on-error: true
+        working-directory: backend
+        run: python -m pipeline.intraday --out data
+
       - name: Save price history
         if: steps.gate.outputs.run == 'yes'
         uses: actions/cache/save@v4

@@ -2,6 +2,7 @@
 export interface Row {
   s: string; n: string; sec: string; ind: string; last: number; date: string
   r1d: number | null; r1w: number | null; r1m: number | null; r3m: number | null; r1y: number | null
+  cap?: number | null  // company value, millions of dollars
   vol: number | null; av: number | null; offhi: number | null; rsi: number | null; a50: boolean; a200: boolean
   l30: number; m30: number; h30: number; sw: number; risk: number; spark: number[]
 }

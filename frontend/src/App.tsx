@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import Accuracy from './components/Accuracy'
+import Heatmap from './components/Heatmap'
 import HeroFan from './components/HeroFan'
 import Market from './components/Market'
 import Screener, { type Filters } from './components/Screener'
@@ -54,7 +55,7 @@ export default function App() {
   useEffect(() => {
     if (route.page === 'chart') { setLastSym(route.symbol); localStorage.setItem('tl.last', route.symbol) }
     scrollTo({ top: 0 })
-    document.title = route.page === 'chart' ? `${route.symbol} chart and 60-day range · TrendLens` : route.page === 'screener' ? 'Stock screener · TrendLens' : 'TrendLens: S&P 500 charts, screener and price ranges'
+    document.title = route.page === 'chart' ? `${route.symbol} chart and 60-day range · TrendLens` : route.page === 'screener' ? 'Stock screener · TrendLens' : route.page === 'heatmap' ? 'Market heatmap · TrendLens' : 'TrendLens: S&P 500 charts, screener and price ranges'
   }, [route.page, route.page === 'chart' ? route.symbol : ''])
   useEffect(() => {
     const on = () => setScrolled(scrollY > 8)
@@ -87,6 +88,7 @@ export default function App() {
           <nav className="top-nav" aria-label="Pages">
             <a href="#/" aria-current={route.page === 'home' ? 'page' : undefined}>Markets</a>
             <a href={href({ page: 'chart', symbol: lastSym })} aria-current={route.page === 'chart' ? 'page' : undefined}>Chart</a>
+            <a href="#/heatmap" aria-current={route.page === 'heatmap' ? 'page' : undefined}>Heatmap</a>
             <a href="#/screener" aria-current={route.page === 'screener' ? 'page' : undefined}>Screener</a>
             <a href="#accuracy" onClick={go('accuracy')}>Accuracy</a>
           </nav>
@@ -104,13 +106,16 @@ export default function App() {
       {route.page === 'screener' && (
         <main id="main">{rows.length ? <Screener key={seed.n} initial={seed.f} rows={rows} watch={watch} onOpen={open} /> : <p className="wait pad">Loading the screener…</p>}</main>
       )}
+      {route.page === 'heatmap' && (
+        <main id="main"><Heatmap rows={rows} meta={meta} watch={watch} onOpen={open} onSector={s => screen({ sectors: [s] })} /></main>
+      )}
       {route.page === 'home' && (
         <main id="main">
           <section className="hero" aria-labelledby="hero-h">
             <div className="hero-text">
               <h1 id="hero-h">Charts, a screener and an honest 60-day range for every S&amp;P 500 stock.</h1>
               <p>
-                Daily candles with the indicators traders use, filters across {rows.length || 500} companies, and a model that draws where each price will
+                Daily and minute candles with the indicators traders use, a heatmap of the whole market, filters across {rows.length || 500} companies, and a model that draws where each price will
                 most likely be, checked on months it never saw.{meta && (meta.intraday && meta.fetched_at
                   ? <> Live during US trading hours, about 15 minutes delayed; last updated {nyTime(meta.fetched_at)} New York time.</>
                   : <> Prices to the close on {longDate(meta.data_end)}; refreshed every 30 minutes while the US market is open.</>)}
@@ -189,6 +194,7 @@ export default function App() {
             <h3>Use it</h3>
             <a href="#/">Market overview</a>
             <a href={href({ page: 'chart', symbol: lastSym })}>Chart a company</a>
+            <a href="#/heatmap">Market heatmap</a>
             <a href="#/screener">Screen stocks</a>
           </nav>
           <nav aria-label="Understand it">

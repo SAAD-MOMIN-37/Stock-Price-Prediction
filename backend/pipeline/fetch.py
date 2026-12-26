@@ -85,6 +85,20 @@ def history(symbols: list[str], start: str) -> pd.DataFrame:
     return p.drop_duplicates(["date", "symbol"], keep="last").sort_values(["symbol", "date"]).reset_index(drop=True)
 
 
+def company_sizes(symbols: list[str]) -> pd.DataFrame:
+    """Market value of each company in dollars, for the heatmap's tile sizes."""
+    from openbb import obb
+
+    frames = []
+    for i in range(0, len(symbols), BATCH):
+        try:
+            df = obb.equity.profile(symbol=",".join(symbols[i:i + BATCH]), provider="yfinance").to_df().reset_index()
+            frames.append(df[["symbol", "market_cap"]])
+        except Exception as e:  # sizes are optional: the heatmap falls back to trading value
+            log.warning("sizes batch %d failed (%s)", i // BATCH, e)
+    return pd.concat(frames, ignore_index=True).dropna() if frames else pd.DataFrame(columns=["symbol", "market_cap"])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data")
@@ -116,6 +130,12 @@ def main() -> None:
         "fetched_at": now.isoformat(timespec="minutes"),
         "intraday": market_open(now) and new["date"].max() == now.astimezone(NY).date().isoformat(),
     }))
+    sizes = out / "sizes.csv"
+    if not sizes.exists() or time.time() - sizes.stat().st_mtime > 20 * 3600:  # once a day is enough
+        caps = company_sizes(companies["symbol"].tolist())
+        if len(caps) > 0.9 * len(companies):
+            caps.to_csv(sizes, index=False)
+        log.info("%d company sizes", len(caps))
     got = new["symbol"].nunique()
     log.info("saved %d rows, %d symbols, %s to %s", len(new), got, new["date"].min(), new["date"].max())
     if got < 0.95 * len(companies):

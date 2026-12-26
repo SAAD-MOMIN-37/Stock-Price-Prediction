@@ -40,7 +40,7 @@ export default function Market({ ov, rows, watch, onOpen, onSector }: Props) {
       <div className="mk-top">
         <div>
           <h2 id="mk-h">The market on {longDate(ov.date)}</h2>
-          <p className="lede">Every S&amp;P 500 company, grouped by sector. Pick a sector to screen it, or a company to chart it.</p>
+          <p className="lede">Every S&amp;P 500 company, grouped by sector. Pick a sector to screen it, or a company to chart it. <a href="#/heatmap">See every company on the heatmap</a>.</p>
         </div>
         <div className="breadth" aria-label={`${ov.advancers} companies rose and ${ov.decliners} fell`}>
           <div className="breadth-bar"><span style={{ width: `${(ov.advancers / total) * 100}%` }} /></div>
