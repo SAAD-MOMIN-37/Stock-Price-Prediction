@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import ProChart, { COMPARE_COLOURS, OVERLAY_COLOURS, type Mode, type Overlay, type Study } from './ProChart'
-import { loadSeries, type Meta, type Row, type Series } from '../lib/data'
+import ProChart, { COMPARE_COLOURS, OVERLAY_COLOURS, type Kind, type Mode, type Overlay, type Study } from './ProChart'
+import { loadSeries, suggest, type Meta, type Row, type Series } from '../lib/data'
 import { STEPS, clock, dayAndClock, isoDay, loadMinutes, stepName, view as minuteView, type Minutes, type Span, type Step } from '../lib/minutes'
 import { compact, longDate, money, nyTime, pct, pctChange, tone } from '../lib/format'
 
@@ -36,7 +36,7 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
   const [tab, setTab] = useState<'all' | 'watch'>('all')
   const [q, setQ] = useState('')
   const [bars, setBars] = usePref('tl.bars', 252)
-  const [type, setType] = usePref<'candles' | 'line'>('tl.type', 'candles')
+  const [type, setType] = usePref<Kind>('tl.type', 'candles')
   const [overlays, setOverlays] = usePref<Overlay[]>('tl.overlays', ['sma50', 'sma200'])
   const [studies, setStudies] = usePref<Study[]>('tl.studies', ['volume'])
   const [mode, setMode] = useState<Mode>('ahead')
@@ -134,13 +134,14 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
     if (sym && sym !== symbol && rows.some(r => r.s === sym) && !cmpSyms.includes(sym) && cmpSyms.length < 3) { setCmpSyms([...cmpSyms, sym]); setMode('compare') }
     setAdd('')
   }
+  const options = useMemo(() => suggest(rows, add).filter(r => r.s !== symbol), [rows, add, symbol])
   const day = view ? view.last / view.prev - 1 : 0
 
   return (
     <div className="ws">
       <aside className="rail" aria-label="Companies">
         <div className="rail-tabs" role="tablist" aria-label="List">
-          <button role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>All {rows.length}</button>
+          <button role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>All {rows.length.toLocaleString('en-US')}</button>
           <button role="tab" aria-selected={tab === 'watch'} onClick={() => setTab('watch')}>Watchlist {watch.list.length}</button>
         </div>
         <label className="search">
@@ -193,6 +194,7 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
               )}
               <div className="seg" role="group" aria-label="Chart type">
                 <button aria-pressed={type === 'candles'} onClick={() => setType('candles')} disabled={mode === 'compare'}>Candles</button>
+                <button aria-pressed={type === 'heikin'} onClick={() => setType('heikin')} disabled={mode === 'compare'} title="Heikin Ashi: averaged candles that make a trend easier to see. Their prices are averages, not real trades.">Heikin Ashi</button>
                 <button aria-pressed={type === 'line'} onClick={() => setType('line')} disabled={mode === 'compare'}>Line</button>
               </div>
               <div className="menu" ref={menuRef}>
@@ -221,7 +223,7 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
               <form className="cmp-add" onSubmit={e => { e.preventDefault(); addCompare(add) }}>
                 <label className="sr" htmlFor="cmp">Compare with</label>
                 <input id="cmp" list="cmp-list" value={add} onChange={e => setAdd(e.target.value)} placeholder={cmpSyms.length >= 3 ? 'Up to 3 to compare' : '+ Compare with…'} disabled={cmpSyms.length >= 3} autoComplete="off" />
-                <datalist id="cmp-list">{rows.filter(r => r.s !== symbol).map(r => <option key={r.s} value={r.s}>{r.n}</option>)}</datalist>
+                <datalist id="cmp-list">{options.map(r => <option key={r.s} value={r.s}>{r.n}</option>)}</datalist>
               </form>
             </div>
             {cmpSyms.length > 0 && (
@@ -296,11 +298,11 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
                 <div><dt>Volatility, 1 year</dt><dd>{pct(row.vol, 0, false)}</dd></div>
                 <div><dt>RSI (14)</dt><dd>{row.rsi?.toFixed(0) ?? '–'}</dd></div>
                 <div><dt>Average volume</dt><dd>{compact(row.av)}</dd></div>
-                <div title="1 is the calmest company in the S&P 500 by the model’s 30-day range, 100 the most volatile"><dt>Risk rank</dt><dd>{row.risk} <small>of 100</small></dd></div>
+                <div title="1 is the calmest company on the site by the model’s 30-day range, 100 the most volatile"><dt>Risk rank</dt><dd>{row.risk} <small>of 100</small></dd></div>
                 <div><dt>200-day average</dt><dd>{row.a200 ? 'Price above' : 'Price below'}</dd></div>
               </dl>
             )}
-            <p className="note">Prices refresh every 30 minutes while the US market is open, about 15 minutes delayed. Ranges come from a model checked on months it never saw. A learning project, not financial advice.</p>
+            <p className="note">{!row || row.sp ? 'Prices refresh every 30 minutes while the US market is open, about 15 minutes delayed.' : 'Prices refresh after every US market close.'} Ranges come from a model checked on months it never saw. A learning project, not financial advice.</p>
           </>
         )}
       </main>

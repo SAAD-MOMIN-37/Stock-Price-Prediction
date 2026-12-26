@@ -7,9 +7,11 @@ import { bollinger, ema, macd, rsi, sma } from '../lib/indicators'
 import { tradingDaysAfter, type Series } from '../lib/data'
 import { money } from '../lib/format'
 import { dayAndClock, isoDay, type Bars } from '../lib/minutes'
+import { DrawingLayer, TOOLS, heikinAshi, hit, loadDrawings, saveDrawings, toPoint, type Drawing, type Point, type Stage, type Tool } from '../lib/drawings'
 
 export type Overlay = 'sma20' | 'sma50' | 'sma200' | 'ema12' | 'ema26' | 'bb'
 export type Study = 'volume' | 'profile' | 'rsi' | 'macd'
+export type Kind = 'candles' | 'heikin' | 'line'
 export type Mode = 'ahead' | 'back' | 'compare' | 'minutes'
 
 const C = {
@@ -114,7 +116,7 @@ interface Props {
   future?: number[]            // times still hidden during a replay, so the chart keeps its width
   prevClose?: number | null    // the close before the day shown, drawn as a dashed line
   bars: number                 // how many recent candles to show
-  type: 'candles' | 'line'
+  type: Kind
   overlays: Overlay[]
   studies: Study[]
   mode: Mode
@@ -127,6 +129,68 @@ export default function ProChart({ s, minutes = null, future, prevClose = null, 
   const box = useRef<HTMLDivElement>(null)
   const chart = useRef<IChartApi | null>(null)
   const [legend, setLegend] = useState<Legend | null>(null)
+
+  // Drawings. The refs let the chart's own paint calls read the latest state without rebuilding the chart.
+  const onMinutes = !!minutes, place = `${s.s}.${onMinutes}`
+  const [drawn, setDrawn] = useState(() => ({ place, list: loadDrawings(s.s, onMinutes) }))
+  const [tool, setTool] = useState<Tool | null>(null)
+  const [chosen, setChosen] = useState<number | null>(null)
+  const [first, setFirst] = useState<Point | null>(null)
+  const draft = useRef<Drawing | null>(null)
+  const down = useRef<[number, number] | null>(null)
+  const stage = useRef<Stage | null>(null)
+  const layer = useRef<DrawingLayer | null>(null)
+  const list = drawn.place === place ? drawn.list : []
+  const paint = useRef({ list, chosen })
+  paint.current = { list, chosen }
+  const quit = () => { setTool(null); setFirst(null); draft.current = null; down.current = null; layer.current?.redraw() }
+  const change = (xs: Drawing[]) => { setDrawn({ place, list: xs }); saveDrawings(s.s, onMinutes, xs) }
+  useEffect(() => { setDrawn({ place, list: loadDrawings(s.s, onMinutes) }); setChosen(null); quit() }, [place])
+  useEffect(() => { if (mode === 'compare') { setChosen(null); quit() } }, [mode])
+  useEffect(() => { layer.current?.redraw() }, [drawn, chosen])
+  useEffect(() => {
+    if (!tool && chosen == null) return
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest?.('input, select, textarea')) return
+      if (e.key === 'Escape') { quit(); setChosen(null) }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && chosen != null) { e.preventDefault(); change(list.filter(d => d.id !== chosen)); setChosen(null) }
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  })
+  // Two clicks or one drag make a drawing; a price level needs one click.
+  const spot = (e: React.PointerEvent) => {
+    const r = box.current!.getBoundingClientRect(), st = stage.current
+    if (!st) return null
+    const y = Math.min(Math.max(e.clientY - r.top, 0), st.chart.panes()[0].getHeight() - 1)
+    const x = Math.min(Math.max(e.clientX - r.left, 0), st.chart.timeScale().width() - 1)
+    return { pt: toPoint(st, x, y), xy: [e.clientX, e.clientY] as [number, number] }
+  }
+  const finish = (a: Point, b: Point) => {
+    const id = Math.max(0, ...list.map(d => d.id)) + 1
+    change([...list, { id, k: tool!, a, b }]); setChosen(id); quit()
+  }
+  const onDown = (e: React.PointerEvent) => {
+    const at = spot(e)
+    if (!at?.pt || e.button !== 0) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    if (tool === 'level') return finish(at.pt, at.pt)
+    if (first) return finish(first, at.pt)
+    down.current = at.xy
+    setFirst(at.pt)
+  }
+  const onDraw = (e: React.PointerEvent) => {
+    const at = spot(e)
+    if (!at?.pt) return
+    const a = tool === 'level' ? at.pt : first
+    draft.current = a && tool ? { id: -1, k: tool, a, b: at.pt } : null
+    layer.current?.redraw()
+  }
+  const onUp = (e: React.PointerEvent) => {
+    const at = spot(e), from = down.current
+    down.current = null
+    if (first && from && at?.pt && Math.hypot(at.xy[0] - from[0], at.xy[1] - from[1]) > 8) finish(first, at.pt)
+  }
 
   useEffect(() => {
     const el = box.current!
@@ -153,6 +217,8 @@ export default function ProChart({ s, minutes = null, future, prevClose = null, 
     const dates = p.t.slice(start)
     c.applyOptions({ timeScale: { timeVisible: !!minutes, secondsVisible: false, minBarSpacing: minutes ? 0.4 : 2 } })
     const sl = (xs: number[]) => xs.slice(start)
+    const real = p
+    const ha = type === 'heikin' && mode !== 'compare' ? heikinAshi(p.o, p.h, p.l, p.c) : null
     const key: { series: ISeriesApi<'Candlestick' | 'Line' | 'Area'> | null } = { series: null }
     const cmp: { s: string; api: ISeriesApi<'Line'> }[] = []
 
@@ -172,9 +238,10 @@ export default function ProChart({ s, minutes = null, future, prevClose = null, 
       cmp[0]?.api.createPriceLine({ price: 0, color: C.axis, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
     } else {
       const closes = p.c
-      if (type === 'candles') {
+      if (type !== 'line') {
+        const k = ha ?? real
         const api = c.addSeries(CandlestickSeries, { upColor: C.up, downColor: C.down, wickUpColor: C.up, wickDownColor: C.down, borderVisible: false, priceLineColor: C.ink })
-        api.setData(dates.map((d, i) => ({ time: t(d), open: p.o[start + i], high: p.h[start + i], low: p.l[start + i], close: p.c[start + i] })))
+        api.setData(dates.map((d, i) => ({ time: t(d), open: k.o[start + i], high: k.h[start + i], low: k.l[start + i], close: k.c[start + i] })))
         key.series = api
       } else {
         const api = c.addSeries(AreaSeries, { lineColor: C.ink, lineWidth: 2, topColor: 'rgba(23,35,62,.12)', bottomColor: 'rgba(23,35,62,0)', priceLineColor: C.ink })
@@ -182,6 +249,9 @@ export default function ProChart({ s, minutes = null, future, prevClose = null, 
         key.series = api
       }
       if (future?.length) key.series.setData([...key.series.data(), ...future.map(d => ({ time: t(d) }))] as never)
+      stage.current = { chart: c, series: key.series as Stage['series'], start, times: [...p.t, ...(future ?? (minutes ? [] : tradingDaysAfter(s.t[s.t.length - 1], 60)))] }
+      layer.current = new DrawingLayer(() => stage.current, () => ({ ...paint.current, list: draft.current ? [...paint.current.list, draft.current] : paint.current.list }))
+      key.series.attachPrimitive(layer.current)
       if (studies.includes('profile')) key.series.attachPrimitive(new Profile(volumeByPrice(sl(p.l), sl(p.h), sl(p.v))))
       if (minutes && prevClose != null) key.series.createPriceLine({ price: prevClose, color: C.text, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: 'Previous close' })
       // Overlays use the full history so the first visible values are already warmed up.
@@ -258,12 +328,30 @@ export default function ProChart({ s, minutes = null, future, prevClose = null, 
       setLegend(i == null ? { date: stamp(d) } : at(i))
     }
     c.subscribeCrosshairMove(onMove)
-    return () => c.unsubscribeCrosshairMove(onMove)
+    const onPick: Parameters<IChartApi['subscribeClick']>[0] = ev => {
+      if (mode === 'compare' || !stage.current || !ev.point || ev.paneIndex) return
+      setChosen(hit(stage.current, paint.current.list, ev.point.x, ev.point.y)?.id ?? null)
+    }
+    c.subscribeClick(onPick)
+    return () => { c.unsubscribeCrosshairMove(onMove); c.unsubscribeClick(onPick); stage.current = null; layer.current = null }
   }, [s, minutes, future, prevClose, bars, type, overlays, studies, mode, horizon, others])
 
   const chg = legend?.prev && legend.c != null ? legend.c / legend.prev - 1 : null
   return (
     <figure className="pro" aria-label={label}>
+      {mode !== 'compare' && (
+        <div className="draw" role="toolbar" aria-label="Drawing tools">
+          <span className="draw-name">Draw</span>
+          {TOOLS.map(x => <button key={x.k} type="button" aria-pressed={tool === x.k} onClick={() => { const on = tool === x.k; quit(); setChosen(null); if (!on) setTool(x.k) }}>{x.label}</button>)}
+          <span className="draw-end">
+            {chosen != null && <button type="button" onClick={() => { change(list.filter(d => d.id !== chosen)); setChosen(null) }}>Delete it</button>}
+            {list.length > 0 && chosen == null && !tool && <button type="button" onClick={() => change(list.slice(0, -1))}>Undo</button>}
+            {list.length > 1 && !tool && <button type="button" onClick={() => { change([]); setChosen(null) }}>Clear all</button>}
+          </span>
+          <span className="draw-hint" aria-live="polite">{tool ? (first ? 'Now pick the second point. Esc cancels.' : TOOLS.find(x => x.k === tool)!.hint) : ''}</span>
+        </div>
+      )}
+      <div className="pro-stage">
       <div className="pro-legend" aria-hidden="true">
         {legend?.compare ? (
           <>
@@ -282,6 +370,8 @@ export default function ProChart({ s, minutes = null, future, prevClose = null, 
         ) : legend ? <span className="lg-date">{legend.date} · forecast</span> : null}
       </div>
       <div className="pro-box" ref={box} style={{ ['--extra' as string]: `${mode === 'compare' ? 0 : studies.filter(x => x === 'rsi' || x === 'macd').length * PANE}px` }} />
+      {tool && <div className="draw-pad" onPointerDown={onDown} onPointerMove={onDraw} onPointerUp={onUp} onPointerCancel={() => { down.current = null }} />}
+      </div>
       <figcaption className="sr">{label}. Last close {money(s.c[s.c.length - 1])}.</figcaption>
     </figure>
   )

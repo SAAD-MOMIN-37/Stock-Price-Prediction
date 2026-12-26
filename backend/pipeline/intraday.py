@@ -1,6 +1,7 @@
 """Download one-minute prices for the last five trading days, for the 1-day and 5-day charts.
 
-    python -m pipeline.intraday --out data     # writes data/minutes.parquet
+    python -m pipeline.intraday --out data                # writes data/minutes.parquet
+    python -m pipeline.intraday --out data --only sp500   # refresh the S&P 500 and keep everyone else's bars
 
 Yahoo keeps one-minute bars for a short time only, so each run downloads the last week again and keeps five sessions.
 Times are New York wall-clock times. The model does not use this file; it reads daily prices.
@@ -16,6 +17,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
+
+from app.features import liquid, load_prices
 
 log = logging.getLogger("intraday")
 SESSIONS = 5
@@ -69,10 +72,19 @@ def download(symbols: list[str], start: str, batch: int = 40) -> pd.DataFrame:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data")
+    ap.add_argument("--only", choices=["all", "sp500"], default="all")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     out = Path(a.out)
-    symbols = pd.read_csv(out / "companies.csv", keep_default_na=False)["symbol"].tolist()
+    companies = pd.read_csv(out / "companies.csv", keep_default_na=False)
+    symbols = companies["symbol"].tolist()
+    if "sp500" in companies.columns:
+        members = set(companies.loc[companies["sp500"].astype(bool), "symbol"])
+        if a.only == "sp500":
+            symbols = sorted(members)
+        else:  # the site shows only stocks that trade enough, so the others need no minutes
+            keep = liquid(load_prices(out / "prices.parquet"), members)
+            symbols = [s for s in symbols if s in keep]
     new = download(symbols, (date.today() - timedelta(days=7)).isoformat())
     if new["symbol"].nunique() < 0.9 * len(symbols):
         sys.exit(f"Only {new['symbol'].nunique()} of {len(symbols)} companies have minute prices; keeping the previous file.")

@@ -1,8 +1,9 @@
 name: Prices and deploy
 
 # Every 30 minutes while the US market is open, and once after the close: download fresh prices, rebuild the site data
-# with the saved model, and deploy to Cloudflare Pages. During trading hours the last candle is today's price so far
-# (Yahoo's daily bar, about 15 minutes delayed).
+# with the saved model, and deploy to Cloudflare Pages. The site covers every US-listed stock that trades enough.
+# Runs during the day refresh the S&P 500; the run after the close refreshes every company. During trading hours the
+# last candle is today's price so far (Yahoo's daily bar, about 15 minutes delayed).
 on:
   schedule:
     - cron: "*/30 13-21 * * 1-5"  # covers 9:30-16:00 New York in summer and winter; the first step skips closed hours
@@ -10,12 +11,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  workflow_call:                  # the weekly retrain deploys through this file
-    secrets:
-      CLOUDFLARE_API_TOKEN:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
 
 permissions:
   contents: read
@@ -27,11 +22,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 200  # the first run downloads three and a half years for ~5,500 stocks
     steps:
       - uses: actions/checkout@v4
         with:
-          # Scheduled runs use main, so a model the weekly retrain just committed is picked up.
           ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
 
       - name: Skip when the market is closed
@@ -62,28 +56,36 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: backend/data
-          key: prices-${{ github.run_id }}
-          restore-keys: prices-
+          key: prices-all-${{ github.run_id }}
+          restore-keys: prices-all-
 
       - name: Download prices
         if: steps.gate.outputs.run == 'yes'
         working-directory: backend
         run: |
-          if [ -f data/prices.parquet ]; then python -m pipeline.fetch --out data --days 10; else python -m pipeline.fetch --out data; fi
+          if [ ! -f data/prices.parquet ]; then
+            python -m pipeline.fetch --out data --universe all --start 2023-06-01
+          elif [ "${{ github.event.schedule }}" = "*/30 13-21 * * 1-5" ]; then
+            python -m pipeline.fetch --out data --universe all --days 10 --only sp500
+          else
+            python -m pipeline.fetch --out data --universe all --days 10
+          fi
 
       # Minute charts are an extra: if this download fails, the site still updates with the previous minutes.
       - name: Download minute prices
         if: steps.gate.outputs.run == 'yes'
         continue-on-error: true
         working-directory: backend
-        run: python -m pipeline.intraday --out data
+        run: |
+          if [ "${{ github.event.schedule }}" = "*/30 13-21 * * 1-5" ]; then only=sp500; else only=all; fi
+          python -m pipeline.intraday --out data --only "$only"
 
       - name: Save price history
         if: steps.gate.outputs.run == 'yes'
         uses: actions/cache/save@v4
         with:
           path: backend/data
-          key: prices-${{ github.run_id }}
+          key: prices-all-${{ github.run_id }}
 
       - name: Test the API
         if: steps.gate.outputs.run == 'yes'

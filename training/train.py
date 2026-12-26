@@ -1,4 +1,4 @@
-"""Train TrendLens: one GRU for all S&P 500 companies that predicts a 60-day price range.
+"""Train TrendLens: one model for every liquid US stock that predicts a 60-day price range.
 
     python train.py --prices ../backend/data/prices.parquet --out ../backend/models
 
@@ -29,7 +29,7 @@ import torch
 import torch.nn as nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
-from app.features import HORIZON, LOOKBACK, QUANTILES, calibrate, decode, load_closes, log_returns, make_inputs, market_returns, needs_split_fix, split_adjust  # noqa: E402
+from app.features import HORIZON, LOOKBACK, QUANTILES, calibrate, decode, index_members, liquid, load_prices, log_returns, make_inputs, market_returns, needs_split_fix, split_adjust  # noqa: E402
 
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -124,7 +124,7 @@ Net = GRUNet
 
 def build(spec: dict) -> nn.Module:
     """spec: {"arch": "transformer", "d": 128, "layers": 4, ...}; training keys (lr, epochs) are ignored here."""
-    kw = {k: v for k, v in spec.items() if k not in ("arch", "lr", "epochs", "name", "wd", "seed")}
+    kw = {k: v for k, v in spec.items() if k not in ("arch", "lr", "epochs", "max_epochs", "name", "wd", "seed")}
     return ARCHS[spec["arch"]](**kw)
 
 
@@ -136,9 +136,15 @@ def pinball(pred: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
 
 class Data:
     def __init__(self, prices: Path):
-        wide = load_closes(prices)
+        long = load_prices(prices)
+        sp = set(np.array(sorted(long["symbol"].unique()))[index_members(sorted(long["symbol"].unique()), prices)])
+        keep = liquid(long, sp)
+        dropped = long["symbol"].nunique() - len(keep)
+        long = long[long["symbol"].isin(keep)]
+        wide = long.pivot_table(index="date", columns="symbol", values="close").sort_index()
         self.dates = np.array(wide.index)
         self.symbols = list(wide.columns)
+        self.members = index_members(self.symbols, prices)
         closes = wide.to_numpy(dtype=float).copy()
         splits = 0
         if needs_split_fix(prices):
@@ -147,7 +153,10 @@ class Data:
                 splits += n
         self.closes = closes
         self.ret = log_returns(closes)
-        self.mkt = market_returns(self.ret)
+        self.mkt = market_returns(self.ret, self.members)
+        # Clip daily moves at ±150% (log): a bad print or an unadjusted reverse split would otherwise dominate a target.
+        self.ret = np.clip(self.ret, -0.9, 0.9)
+        print(f"{dropped} thinly traded symbols left out; {int(self.members.sum())} index members define the market")
         print(f"{len(self.symbols)} companies, {len(self.dates)} days ({self.dates[0]} to {self.dates[-1]}), {splits} splits undone")
         # ok[t, s]: a full input window ending at day t and a full 60-day future after it.
         fin = np.isfinite(self.ret).astype(np.int32)
@@ -162,6 +171,32 @@ class Data:
         b = t + HORIZON
         good = b < T
         self.ok_out[good] = (c[b[good] + 1] - c[t[good] + 1]) == HORIZON
+
+    def on_gpu(self) -> bool:
+        """Copy returns to the GPU once, so batches are cut there instead of in NumPy. With thousands of companies the
+        CPU otherwise becomes the bottleneck. Same formulas as make_inputs, in float32."""
+        if not str(DEV).startswith("cuda"):
+            return False
+        if not hasattr(self, "_r"):
+            self._r = torch.from_numpy(np.nan_to_num(self.ret).astype(np.float32)).to(DEV)
+            self._m = torch.from_numpy(self.mkt.astype(np.float32)).to(DEV)
+            self._lb = torch.arange(-LOOKBACK + 1, 1, device=DEV)
+            self._hz = torch.arange(1, HORIZON + 1, device=DEV)
+        return True
+
+    def tbatch(self, p: torch.Tensor, with_target: bool = True):
+        t, s = p[:, 0], p[:, 1]
+        win = t[:, None] + self._lb
+        st, mk = self._r[win, s[:, None]], self._m[win]
+        sig = st.std(1, unbiased=False).clamp_min(0.002)
+        sm = mk.std(1, unbiased=False).clamp_min(0.001)
+        seq = torch.stack([st / sig[:, None], mk / sm[:, None]], -1).clamp(-8, 8)
+        scal = torch.stack([sig.log() + 4.0, sm.log() + 4.5], -1)
+        if not with_target:
+            return seq, scal, None
+        fut = t[:, None] + self._hz
+        y = self._r[fut, s[:, None]].cumsum(1) / (sig[:, None] * self._hz.float().sqrt())
+        return seq, scal, y
 
     def day(self, iso: str, side: str = "left") -> int:
         return int(np.searchsorted(self.dates, iso, side=side))
@@ -188,6 +223,12 @@ def run(model: nn.Module, d: Data, p: np.ndarray, bs: int = 4096) -> np.ndarray:
     model.eval()
     out = []
     with torch.no_grad():
+        if d.on_gpu():
+            pt = torch.from_numpy(p).to(DEV)
+            for i in range(0, len(p), bs):
+                seq, scal, _ = d.tbatch(pt[i:i + bs], with_target=False)
+                out.append(model(seq, scal).cpu().numpy())
+            return np.concatenate(out)
         for i in range(0, len(p), bs):
             seq, scal, _, _ = d.batch(p[i:i + bs], with_target=False)
             out.append(model(torch.from_numpy(seq).to(DEV), torch.from_numpy(scal).to(DEV)).cpu().numpy())
@@ -213,22 +254,32 @@ def train(d: Data, train_p: np.ndarray, epochs: int, val_p: np.ndarray | None = 
     steps = epochs * (len(train_p) // bs)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=max(steps, 1), pct_start=0.1)
     history = []
+    gpu = d.on_gpu()
+    pt = torch.from_numpy(train_p).to(DEV) if gpu else None
     for ep in range(epochs):
         model.train()
         order = rng.permutation(len(train_p))
         tot = 0.0
+        t0 = time.time()
         for k in range(len(train_p) // bs):
-            seq, scal, _, y = d.batch(train_p[order[k * bs:(k + 1) * bs]])
-            loss = pinball(model(torch.from_numpy(seq).to(DEV), torch.from_numpy(scal).to(DEV)), torch.from_numpy(y).to(DEV))
+            idx = order[k * bs:(k + 1) * bs]
+            if gpu:
+                seq, scal, y = d.tbatch(pt[torch.from_numpy(idx).to(DEV)])
+            else:
+                seq, scal, _, yn = d.batch(train_p[idx])
+                seq, scal, y = torch.from_numpy(seq).to(DEV), torch.from_numpy(scal).to(DEV), torch.from_numpy(yn).to(DEV)
+            loss = pinball(model(seq, scal), y)
             opt.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
             sched.step()
-            tot += loss.item()
+            tot += loss.detach()
+        tot = float(tot)
         v = val_loss(model, d, val_p) if val_p is not None else None
         history.append(v)
-        print(f"epoch {ep + 1}/{epochs}  train {tot / max(1, len(train_p) // bs):.4f}" + (f"  val {v:.4f}" if v is not None else ""), flush=True)
+        print(f"epoch {ep + 1}/{epochs}  train {tot / max(1, len(train_p) // bs):.4f}" + (f"  val {v:.4f}" if v is not None else "")
+              + f"  {(time.time() - t0) / 60:.1f} min", flush=True)
         if patience and v is not None:
             if v <= min(history):
                 best_state = {k: t.detach().clone() for k, t in model.state_dict().items()}
@@ -338,7 +389,7 @@ def main() -> None:
     ap.add_argument("--val-months", type=int, default=12, help="validation length; picks the model and fits the calibration")
     ap.add_argument("--test-months", type=int, default=6)
     ap.add_argument("--config", default="", help="model_config.json from tune.py: train that model or ensemble, skip the comparison")
-    ap.add_argument("--quick", default="", help="ARCH:EPOCHS to skip the comparison, e.g. transformer:1 (used by the weekly retrain)")
+    ap.add_argument("--quick", default="", help="ARCH:EPOCHS to skip the comparison, e.g. transformer:1")
     a = ap.parse_args()
     out = Path(a.out)
     d = Data(Path(a.prices))

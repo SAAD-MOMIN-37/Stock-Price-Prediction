@@ -2,6 +2,7 @@
 export interface Row {
   s: string; n: string; sec: string; ind: string; last: number; date: string
   r1d: number | null; r1w: number | null; r1m: number | null; r3m: number | null; r1y: number | null
+  sp?: number          // 1 for S&P 500 members
   cap?: number | null  // company value, millions of dollars
   vol: number | null; av: number | null; offhi: number | null; rsi: number | null; a50: boolean; a200: boolean
   l30: number; m30: number; h30: number; sw: number; risk: number; spark: number[]
@@ -26,8 +27,15 @@ export interface Report {
   model_error: number; no_change_error: number; inside_range: number; range_width: number; range_score: number
   simple_rule: RuleResult & { by_horizon: Record<string, RuleResult> }
   by_horizon: Record<string, HorizonResult>; data_end: string; backtest_origin: string; backtest_dates: string[]
-  architecture?: string
+  architecture?: string; train_forecasts?: number
   selection?: Record<string, { val_loss: number; epochs: number; params?: number; members?: string[]; simple_rule?: number }>
+}
+
+/** Up to 40 companies for a search box, the biggest first. A list of every company would slow the page down. */
+export function suggest(rows: Row[], typed: string): Row[] {
+  const q = typed.trim().toLowerCase()
+  const hits = q ? rows.filter(r => r.s.toLowerCase().startsWith(q) || r.n.toLowerCase().includes(q)) : rows
+  return [...hits].sort((a, b) => Number(b.s.toLowerCase() === q) - Number(a.s.toLowerCase() === q) || (b.cap ?? 0) - (a.cap ?? 0)).slice(0, 40)
 }
 
 const cache = new Map<string, Promise<unknown>>()

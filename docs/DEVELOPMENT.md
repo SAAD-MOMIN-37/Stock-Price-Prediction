@@ -23,8 +23,12 @@ cd backend
 python -m pipeline.fetch --out data --days 40           # merge the last 40 days into data/prices.parquet
 ```
 
-The company list comes from Wikipedia's S&P 500 page and the prices from Yahoo Finance through OpenBB, with no API key.
-The script stops with an error if fewer than 95% of companies come back, so a bad download never reaches the site.
+Without `--universe` this covers the S&P 500. Add `--universe all --start 2023-06-01` for every US-listed company, which
+is what the site uses; the first download takes much longer, and later ones with `--days 10` are quick.
+
+The company list comes from Nasdaq's symbol directory, S&P 500 members from Wikipedia, and prices from Yahoo Finance
+through OpenBB, with no API key. The script stops with an error if too few companies come back (95% for the S&P 500, 80%
+for all), so a bad download never reaches the site.
 
 ## Run the API
 
@@ -64,7 +68,7 @@ networks without the sweep.
 
 ## Deploy
 
-Pushing to `main`, and every weekday at 22:30 UTC, the **Daily data and deploy** workflow downloads prices, runs the
+Pushing to `main`, and every weekday at 22:30 UTC, the **Prices and deploy** workflow downloads prices, runs the
 tests, rebuilds the site data and deploys to Cloudflare Pages. It needs two repository secrets:
 
 | Secret | Where to get it |

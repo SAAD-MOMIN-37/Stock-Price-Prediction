@@ -6,7 +6,7 @@ TrendLens is a static website rebuilt on a schedule. Training and serving share 
 ```mermaid
 flowchart LR
   subgraph sources [Sources]
-    W[Wikipedia<br/>S&P 500 list]
+    W[Nasdaq symbol directory<br/>+ S&P 500 list]
     Y[Yahoo Finance<br/>via OpenBB]
   end
   W --> P[pipeline/fetch.py]
@@ -25,13 +25,25 @@ flowchart LR
 
 | Workflow | When | What it does |
 |---|---|---|
-| `daily.yml` (Prices and deploy) | Every 30 minutes, 9:30 to 16:15 New York, and 22:30 UTC on weekdays; on every push to `main` | Downloads the last 10 days of prices and merges them into the cached history, downloads the last week of one-minute prices, runs the tests, rebuilds the site data with the saved model and deploys. During trading hours the last candle is today's price so far. |
-| `retrain.yml` (Weekly retrain) | Saturday 06:00 UTC | Retrains the chosen architecture on all history up to Friday's close, recalibrates, re-scores on the latest six months, checks the result against limits, commits the model and deploys. |
+| `daily.yml` (Prices and deploy) | Every 30 minutes, 9:30 to 16:15 New York, and 22:30 UTC on weekdays; on every push to `main` | Downloads the last 10 days of prices (the S&P 500 in trading hours, every company otherwise) and merges them into the cached history, downloads the last week of one-minute prices, runs the tests, rebuilds the site data with the saved model and deploys. During trading hours the last candle is today's price so far. |
 | `secrets.yml` | Every push and pull request | gitleaks over the full history. |
 
 "Real time" here means about 15 minutes delayed, refreshed every half hour: Yahoo's daily bar for today while the
 market is open. The model works on daily bars, so a new forecast during the day uses today's price so far as the last
 close.
+
+## Which companies are covered
+
+`pipeline/fetch.py --universe all` reads Nasdaq's official symbol directory: about 5,500 ordinary shares and ADRs on
+NASDAQ, NYSE, NYSE American and NYSE Arca. Funds, warrants, rights, units, preferred shares and notes are left out.
+Sectors and company values come from Yahoo's stock screener, 250 companies per request.
+
+The site and the model keep the stocks whose last 250 sessions have a median price of at least $1 and a median traded
+value of at least $1 million a day, about 3,700 of them. Below that a handful of trades can move the price, and a range
+says little. S&P 500 members always stay, and their average return is "the market" the model reads.
+
+When Yahoo rewrites a stock's history after a split, the saved prices no longer match the fresh ones; that stock's full
+history is then downloaded again.
 
 ## Why it is built this way
 
@@ -79,6 +91,6 @@ forecasts on the site. "Check it on the past" uses the held-out copy, which neve
 ## Security
 
 The site is static and calls no outside APIs. `frontend/public/_headers` sets a strict Content Security Policy
-(`default-src 'self'`), `frame-ancestors 'none'` and `nosniff`. The watchlist and chart settings stay in the browser's
+(`default-src 'self'`), `frame-ancestors 'none'` and `nosniff`. The watchlist, drawings and chart settings stay in the browser's
 local storage. The API allows only `GET`. The Cloudflare token lives only in GitHub Actions secrets, and gitleaks runs
 before every commit and push.

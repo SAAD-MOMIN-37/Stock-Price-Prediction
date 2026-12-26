@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://saad-stock-forecast.pages.dev"><img src="docs/images/banner.svg" alt="TrendLens: charts, a screener and likely 60-day ranges for S&P 500 stocks" width="100%"></a>
+<a href="https://saad-stock-forecast.pages.dev"><img src="docs/images/banner.svg" alt="TrendLens: charts, a screener and likely 60-day ranges for thousands of US stocks" width="100%"></a>
 
 <p>
   <a href="https://saad-stock-forecast.pages.dev"><b>Open the live app</b></a> ·
@@ -12,7 +12,7 @@
 
 <p>
   <img alt="Range held on unseen months" src="https://img.shields.io/badge/range%20held-88%20in%20100-2E5AD1?style=flat-square">
-  <img alt="Companies" src="https://img.shields.io/badge/companies-502-17233E?style=flat-square">
+  <img alt="Companies" src="https://img.shields.io/badge/companies-3%2C600%2B-17233E?style=flat-square">
   <img alt="Prices from 2010" src="https://img.shields.io/badge/prices-2010%20to%20today-17233E?style=flat-square">
   <img alt="Networks compared" src="https://img.shields.io/badge/networks%20compared-14-17233E?style=flat-square">
   <img alt="No server needed" src="https://img.shields.io/badge/site-static%2C%20no%20keys-55627A?style=flat-square">
@@ -21,14 +21,15 @@
 
 </div>
 
-TrendLens is a free, open charting site for every S&P 500 company. It has candlestick charts with the usual indicators,
+TrendLens is a free, open charting site for more than 3,600 US-listed companies: every stock that trades enough to
+chart honestly, from Apple to small caps. It has candlestick charts with the usual indicators,
 a stock screener, a heatmap of the whole market, a watchlist, and side-by-side comparison. On top of the chart it draws
 where each price is **likely to be over the next 60 trading days**, as a shaded range rather than a single number.
 Every claim about that range is tested on months the model never saw, next to a simple rule it has to beat.
 
 > [!NOTE]
-> Prices come from Yahoo Finance through OpenBB and refresh every 30 minutes while the US market is open, about 15
-> minutes delayed. TrendLens is a portfolio and learning project, not financial advice.
+> Prices come from Yahoo Finance through OpenBB. Every company refreshes after the close; the S&P 500 also refreshes
+> every 30 minutes while the US market is open, about 15 minutes delayed. TrendLens is a portfolio and learning project, not financial advice.
 
 <br>
 
@@ -56,11 +57,12 @@ Every claim about that range is tested on months the model never saw, next to a 
 | | |
 |---|---|
 | **Read a chart** | Minute candles for the last day and the last five days (1, 5, 15, 30 or 60 minutes each), and daily candles for one month to two years. Volume, volume by price, and indicators you can switch on and off: SMA 20/50/200, EMA 12/26, Bollinger Bands, RSI and MACD in their own panes. |
+| **Draw on it** | Trend lines, price levels, boxes, Fibonacci levels and a ruler that reads out the change between two points. Drawings stay on their candles when you change the range, and are saved in your browser for each company. Heikin Ashi candles too. |
 | **See a likely range** | A low, a middle and a high for each of the next 60 trading days, built to hold the real price 8 times in 10. A slider reads it out in plain words. |
 | **Check it on the past** | See the forecast a held-out copy of the model made months ago, with what the price really did drawn inside it. |
 | **Replay a day** | Hide the later candles and play the day forward one candle at a time, or drag to any moment. |
-| **See the whole market at once** | A heatmap with a tile for every company, sized by company value or money traded and coloured by the change over a day to a year, or by the model's risk. Zoom into a sector, find a company, or switch to colours that work with red-green colour blindness. |
-| **Screen 502 companies** | Filter by sector, price, recent change, RSI, the 200-day average, volume, distance from the 52-week high and the model's likely swing. Five ready-made screens. |
+| **See the whole market at once** | A heatmap of the S&P 500 or the 1,000 biggest companies, sized by company value or money traded and coloured by the change over a day to a year, or by the model's risk. Zoom into a sector, find a company, or switch to colours that work with red-green colour blindness. |
+| **Screen 3,600+ companies** | Filter by sector, price, recent change, RSI, the 200-day average, volume, distance from the 52-week high and the model's likely swing, for every company or only the S&P 500. Five ready-made screens. |
 | **Scan the market** | A sector map coloured by the day's move, the biggest rises and falls, and the calmest and most volatile stocks by the model. |
 | **Keep a watchlist and compare** | Star companies (saved in your browser) and put up to four on one chart, as percentage change from the same day. |
 
@@ -184,15 +186,14 @@ simple rule on the comparison months. Full details are in the [model card](docs/
 
 | Job | When | What it does |
 |---|---|---|
-| [Prices and deploy](.github/workflows/daily.yml) | Every 30 min during US trading hours, after the close, and on every push to `main` | Downloads the last 10 days for every company through OpenBB, runs the tests, rebuilds the site data with the saved model and deploys it. During the day the last candle is today's price so far. |
-| [Weekly retrain](.github/workflows/retrain.yml) | Saturday 06:00 UTC | Retrains the same three networks on every day up to Friday's close, recalibrates, re-scores on the latest six months, and only commits the new model if it passes sanity limits. |
+| [Prices and deploy](.github/workflows/daily.yml) | Every 30 min during US trading hours, after the close, and on every push to `main` | Downloads the last 10 days through OpenBB (the S&P 500 during the day, every company after the close), runs the tests, rebuilds the site data with the saved model and deploys it. During the day the last candle is today's price so far. |
 | [Secret scan](.github/workflows/secrets.yml) | Every push and pull request | gitleaks over the full history. |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  W[Wikipedia<br/>S&P 500 list] --> P[pipeline/fetch.py]
+  W[Nasdaq symbol directory<br/>+ S&P 500 list] --> P[pipeline/fetch.py]
   Y[Yahoo Finance<br/>via OpenBB] --> P
   P --> D[(prices.parquet<br/>2010 to today)]
   D --> T[training<br/>tune.py + train.py]
@@ -212,11 +213,11 @@ nothing to leak. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each deci
 
 | Area | Tools |
 |---|---|
-| Data | OpenBB (yfinance provider), pandas, PyArrow; Wikipedia for the company list |
+| Data | OpenBB (yfinance provider), pandas, PyArrow; Nasdaq for the company list |
 | Model | PyTorch LSTM and Transformer ensemble, quantile loss, ONNX export |
 | Backend | FastAPI, Pydantic v2, onnxruntime, pytest |
 | Frontend | React 18, TypeScript, Vite, Lightweight Charts 5 |
-| Automation | GitHub Actions (prices every 30 minutes, weekly retrain, gitleaks) |
+| Automation | GitHub Actions (prices every 30 minutes, tests, deploy, gitleaks) |
 | Hosting | Cloudflare Pages with a strict Content Security Policy |
 
 ## Run it locally
@@ -234,7 +235,8 @@ npm run dev
 ```bash
 cd backend
 pip install -r requirements-dev.txt -r pipeline/requirements.txt
-python -m pipeline.fetch --out data            # about 2 million rows, a few minutes
+python -m pipeline.fetch --out data                                          # the S&P 500, a few minutes
+python -m pipeline.fetch --out data --universe all --start 2023-06-01        # or every US-listed company
 python scripts/export_static.py ../frontend/public/data
 ```
 
@@ -252,7 +254,7 @@ Tuning, retraining and deploying are covered in [docs/DEVELOPMENT.md](docs/DEVEL
 
 ```text
 TrendLens/
-├── .github/workflows/       prices and deploy, weekly retrain, secret scan
+├── .github/workflows/       prices and deploy, secret scan
 ├── backend/
 │   ├── app/
 │   │   ├── features.py      data preparation shared with training
@@ -285,7 +287,7 @@ TrendLens/
 
 - **Prices:** Yahoo Finance, fetched with [OpenBB](https://github.com/OpenBB-finance/OpenBB). Yahoo's data is for
   personal and learning use.
-- **Company list:** Wikipedia, "List of S&P 500 companies".
+- **Company list:** Nasdaq's symbol directory; S&P 500 members from Wikipedia, "List of S&P 500 companies".
 - **Charts:** [Lightweight Charts](https://github.com/tradingview/lightweight-charts) by TradingView, Apache 2.0.
 - **Built by** [Saad Momin](https://github.com/SAAD-MOMIN-37).
 

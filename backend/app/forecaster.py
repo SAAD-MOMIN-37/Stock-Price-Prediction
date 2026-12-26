@@ -13,7 +13,7 @@ import onnxruntime as ort
 import pandas as pd
 
 from . import indicators as ind
-from .features import HORIZON, LOOKBACK, calibrate, decode, load_prices, log_returns, make_inputs, market_returns, needs_split_fix, split_adjust
+from .features import HORIZON, LOOKBACK, calibrate, decode, index_members, liquid, load_prices, log_returns, make_inputs, market_returns, needs_split_fix, split_adjust
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +30,7 @@ class Company:
     low: np.ndarray
     close: np.ndarray   # split-adjusted, same order as dates
     volume: np.ndarray
+    sp500: bool = True
 
     @property
     def closes(self) -> np.ndarray:  # kept for older callers
@@ -66,7 +67,7 @@ class Row:
 def _sources(data_dir: Path, models_dir: Path) -> tuple[Path, pd.DataFrame]:
     """Fresh OpenBB data if it has been downloaded, else the bundled 2010-2016 Kaggle files."""
     if (data_dir / "prices.parquet").exists():
-        info = pd.read_csv(data_dir / "companies.csv")
+        info = pd.read_csv(data_dir / "companies.csv", keep_default_na=False)  # "NA" is a real ticker
         return data_dir / "prices.parquet", info
     info = pd.read_csv(models_dir / "securities.csv").rename(columns={
         "Ticker symbol": "symbol", "Security": "name", "GICS Sector": "sector", "GICS Sub Industry": "industry"})
@@ -87,6 +88,8 @@ class Forecaster:
         log.info("prices from %s", path)
         info = info.set_index("symbol")
         long = load_prices(path)
+        syms = sorted(long["symbol"].unique())
+        long = long[long["symbol"].isin(liquid(long, set(np.array(syms)[index_members(syms, path)])))]
         wide = {k: long.pivot_table(index="date", columns="symbol", values=k).sort_index()
                 for k in ("open", "high", "low", "close", "volume")}
         dates = np.array(wide["close"].index)
@@ -99,7 +102,8 @@ class Forecaster:
             with np.errstate(invalid="ignore", divide="ignore"):
                 factor = closes / raw
         self._ret = log_returns(closes)
-        self._mkt = market_returns(self._ret)
+        self._mkt = market_returns(self._ret, index_members(list(wide["close"].columns), path))
+        self._ret = np.clip(self._ret, -0.9, 0.9)  # same clip as training
         self._col = {s: j for j, s in enumerate(wide["close"].columns)}
 
         def col(k: str, j: int, ok: np.ndarray) -> np.ndarray:
@@ -119,7 +123,7 @@ class Forecaster:
                 open=np.where(np.isfinite(col("open", j, ok)), col("open", j, ok), closes[ok, j]),
                 high=np.where(np.isfinite(col("high", j, ok)), col("high", j, ok), closes[ok, j]),
                 low=np.where(np.isfinite(col("low", j, ok)), col("low", j, ok), closes[ok, j]),
-                volume=np.nan_to_num(vol),
+                volume=np.nan_to_num(vol), sp500=bool(info.at[s, "sp500"]) if "sp500" in info.columns else True,
             )
         self.data_end = str(dates[-1])
         self._one = lru_cache(maxsize=1024)(lambda s: self.forecast_many([s])[s])
@@ -134,7 +138,9 @@ class Forecaster:
         stock = self._ret[-LOOKBACK:, cols].T
         market = np.repeat(self._mkt[-LOOKBACK:][None, :], len(cols), axis=0)
         seq, scal, sigma = make_inputs(np.nan_to_num(stock), market)
-        q = self.session.run(["q"], {"seq": seq, "scal": scal})[0]
+        # In pieces: thousands of companies at once would need several gigabytes inside the attention layers.
+        q = np.concatenate([self.session.run(["q"], {"seq": seq[i:i + 256], "scal": scal[i:i + 256]})[0]
+                            for i in range(0, len(cols), 256)])
         q = calibrate(q, self.shrink, self.widen)
         last = np.array([self.companies[s].close[-1] for s in symbols])
         prices = decode(q, sigma, last)
@@ -169,7 +175,9 @@ class Forecaster:
             by.setdefault(r.sector, []).append(r)
         tiles = []
         for sector, rows in sorted(by.items()):
-            d = sorted(rows, key=lambda r: one_day.get(r.symbol, 0.0))
+            # Name well-known movers: the wildest day in a sector is nearly always some tiny company's.
+            big = [r for r in rows if self.companies[r.symbol].sp500] or rows
+            d = sorted(big, key=lambda r: one_day.get(r.symbol, 0.0))
             tiles.append({
                 "sector": sector, "companies": len(rows),
                 "r1d": round(float(np.median([one_day.get(r.symbol, 0.0) for r in rows])), 4),

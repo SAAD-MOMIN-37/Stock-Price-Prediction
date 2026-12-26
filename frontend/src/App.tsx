@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Accuracy from './components/Accuracy'
 import Heatmap from './components/Heatmap'
 import HeroFan from './components/HeroFan'
 import Market from './components/Market'
 import Screener, { type Filters } from './components/Screener'
 import Workspace from './components/Workspace'
-import { loadMeta, loadOverview, loadReport, loadRows, loadSeries, type Meta, type Overview, type Report, type Row, type Series } from './lib/data'
+import { loadMeta, loadOverview, loadReport, loadRows, loadSeries, suggest, type Meta, type Overview, type Report, type Row, type Series } from './lib/data'
 import { longDate, nyTime } from './lib/format'
 import { href, useRoute } from './lib/route'
 import { useWatchlist } from './lib/watchlist'
@@ -55,7 +55,7 @@ export default function App() {
   useEffect(() => {
     if (route.page === 'chart') { setLastSym(route.symbol); localStorage.setItem('tl.last', route.symbol) }
     scrollTo({ top: 0 })
-    document.title = route.page === 'chart' ? `${route.symbol} chart and 60-day range · TrendLens` : route.page === 'screener' ? 'Stock screener · TrendLens' : route.page === 'heatmap' ? 'Market heatmap · TrendLens' : 'TrendLens: S&P 500 charts, screener and price ranges'
+    document.title = route.page === 'chart' ? `${route.symbol} chart and 60-day range · TrendLens` : route.page === 'screener' ? 'Stock screener · TrendLens' : route.page === 'heatmap' ? 'Market heatmap · TrendLens' : 'TrendLens: US stock charts, screener and price ranges'
   }, [route.page, route.page === 'chart' ? route.symbol : ''])
   useEffect(() => {
     const on = () => setScrolled(scrollY > 8)
@@ -74,10 +74,11 @@ export default function App() {
   const onJump = (e: React.FormEvent) => {
     e.preventDefault()
     const v = jump.trim().toUpperCase().split(/\s/)[0]
-    const hit = rows.find(r => r.s === v) ?? rows.find(r => r.n.toUpperCase().includes(jump.trim().toUpperCase()))
+    const hit = jump.trim() ? rows.find(r => r.s === v) ?? suggest(rows, jump)[0] : undefined
     if (hit) { open(hit.s); setJump('') }
   }
 
+  const options = useMemo(() => suggest(rows, jump), [rows, jump])
   const sel = report?.selection
   return (
     <div className="app">
@@ -95,7 +96,7 @@ export default function App() {
           <form className="jump" onSubmit={onJump} role="search">
             <label className="sr" htmlFor="jump">Open a chart</label>
             <input id="jump" list="jump-list" value={jump} onChange={e => setJump(e.target.value)} placeholder="Ticker or company" autoComplete="off" />
-            <datalist id="jump-list">{rows.map(r => <option key={r.s} value={r.s}>{r.n}</option>)}</datalist>
+            <datalist id="jump-list">{options.map(r => <option key={r.s} value={r.s}>{r.n}</option>)}</datalist>
           </form>
           <a className="gh" href={REPO} target="_blank" rel="noreferrer">GitHub<span className="sr"> (opens in a new tab)</span></a>
         </div>
@@ -113,12 +114,12 @@ export default function App() {
         <main id="main">
           <section className="hero" aria-labelledby="hero-h">
             <div className="hero-text">
-              <h1 id="hero-h">Charts, a screener and an honest 60-day range for every S&amp;P 500 stock.</h1>
+              <h1 id="hero-h">Charts, a screener and an honest 60-day range for thousands of US stocks.</h1>
               <p>
-                Daily and minute candles with the indicators traders use, a heatmap of the whole market, filters across {rows.length || 500} companies, and a model that draws where each price will
+                Daily and minute candles with the indicators traders use, a heatmap of the whole market, filters across {rows.length ? rows.length.toLocaleString('en-US') : 'thousands of'} companies, and a model that draws where each price will
                 most likely be, checked on months it never saw.{meta && (meta.intraday && meta.fetched_at
                   ? <> Live during US trading hours, about 15 minutes delayed; last updated {nyTime(meta.fetched_at)} New York time.</>
-                  : <> Prices to the close on {longDate(meta.data_end)}; refreshed every 30 minutes while the US market is open.</>)}
+                  : <> Prices to the close on {longDate(meta.data_end)}; refreshed after every close, and every 30 minutes in trading hours for the S&amp;P 500.</>)}
               </p>
               <div className="hero-cta">
                 <a className="btn" href={href({ page: 'chart', symbol: lastSym })}>Open the chart</a>
@@ -133,19 +134,19 @@ export default function App() {
 
           <section className="method" id="method" aria-labelledby="m-h">
             <h2 id="m-h">How it works</h2>
-            <p className="lede">Prices arrive every evening, a small neural network reads them, and the site is rebuilt. No server, no account, no tracking.</p>
+            <p className="lede">Prices arrive every evening, a group of neural networks reads them, and the site is rebuilt. No server, no account, no tracking.</p>
             <ol className="steps">
               <li>
                 <h3>Prices all day, history from 2010</h3>
-                <p>Every 30 minutes while the US market is open, and once after the close, a scheduled job downloads prices for every S&amp;P 500 company through OpenBB, an open-source data platform, and rebuilds the site. During the day the last candle is today’s price so far.</p>
+                <p>After every close a scheduled job downloads prices for every US-listed company through OpenBB, an open-source data platform, and rebuilds the site. S&amp;P 500 prices also refresh every 30 minutes during the day. Stocks under $1, or with less than $1 million traded on a typical day, are left out: a few trades can move them, so a range would say little.</p>
               </li>
               <li>
                 <h3>One model reads every company</h3>
-                <p>It looks at the last 60 days of moves for the stock next to the whole market, measured against how jumpy that stock usually is, and draws a low and a high for each of the next 60 trading days. Every week it is retrained on all the history up to the latest close.</p>
+                <p>It looks at the last 60 days of moves for the stock next to the whole market, measured against how jumpy that stock usually is, and draws a low and a high for each of the next 60 trading days.</p>
               </li>
               <li>
                 <h3>Tested before it is trusted</h3>
-                <p>Fourteen networks of four kinds and several sizes were trained on the older years and compared on the following twelve months. The best few are averaged, and that average was tested once on the latest six months, which no model had seen.</p>
+                <p>Networks of four kinds and several sizes were trained on{report?.train_forecasts ? ` ${(report.train_forecasts / 1e6).toFixed(1)} million examples from` : ''} the older years and compared on the following twelve months. The best few are averaged, and that average was tested once on the latest six months, which no model had seen.</p>
               </li>
             </ol>
             {sel && (() => {
@@ -175,7 +176,7 @@ export default function App() {
             })()}
             <div className="method-foot">
               <p>Charts use Lightweight Charts, the open-source library from TradingView. Indicators are worked out in your browser with the same formulas as the API, so you can switch them on and off instantly.</p>
-              <p className="credit">Prices from Yahoo Finance via OpenBB, for learning use. Company list from Wikipedia. Details in the <a href={`${REPO}/tree/main/docs`} target="_blank" rel="noreferrer">project docs</a>.</p>
+              <p className="credit">Prices from Yahoo Finance via OpenBB, for learning use. Company list from Nasdaq, S&amp;P 500 members from Wikipedia. Details in the <a href={`${REPO}/tree/main/docs`} target="_blank" rel="noreferrer">project docs</a>.</p>
             </div>
           </section>
         </main>

@@ -6,9 +6,9 @@ type SortKey = 's' | 'last' | 'r1d' | 'r1m' | 'r1y' | 'sw' | 'rsi' | 'av' | 'off
 export interface Filters {
   sectors: string[]; q: string; minPrice: string; maxPrice: string
   maxSwing: number; minR1m: string; rsi: 'any' | 'low' | 'high'; trend: 'any' | 'above' | 'below'; nearHigh: boolean; minVol: number
-  watch: boolean
+  watch: boolean; sp: boolean
 }
-const EMPTY: Filters = { sectors: [], q: '', minPrice: '', maxPrice: '', maxSwing: 40, minR1m: '', rsi: 'any', trend: 'any', nearHigh: false, minVol: 0, watch: false }
+const EMPTY: Filters = { sectors: [], q: '', minPrice: '', maxPrice: '', maxSwing: 40, minR1m: '', rsi: 'any', trend: 'any', nearHigh: false, minVol: 0, watch: false, sp: false }
 
 const PRESETS: { name: string; hint: string; f: Partial<Filters>; sort: [SortKey, 1 | -1] }[] = [
   { name: 'Calmest', hint: 'Smallest likely 30-day swing', f: { maxSwing: 6 }, sort: ['sw', 1] },
@@ -60,6 +60,7 @@ export default function Screener({ initial, rows, watch, onOpen }: Props) {
       (f.trend === 'any' || (f.trend === 'above' ? r.a200 : !r.a200)) &&
       (!f.nearHigh || (r.offhi != null && r.offhi >= -0.03)) &&
       (r.av ?? 0) >= f.minVol &&
+      (!f.sp || !!r.sp) &&
       (!f.watch || watch.has(r.s)))
     const [k, dir] = sort
     return out.sort((a, b) => {
@@ -127,6 +128,7 @@ export default function Screener({ initial, rows, watch, onOpen }: Props) {
             <option value={0}>Any</option><option value={1e6}>Over 1M shares a day</option><option value={5e6}>Over 5M</option><option value={10e6}>Over 10M</option>
           </select>
         </label>
+        <label className="chk"><input type="checkbox" checked={f.sp} onChange={e => set('sp', e.target.checked)} /> Only the S&amp;P 500</label>
         <label className="chk"><input type="checkbox" checked={f.nearHigh} onChange={e => set('nearHigh', e.target.checked)} /> Within 3% of the 52-week high</label>
         <label className="chk"><input type="checkbox" checked={f.watch} onChange={e => set('watch', e.target.checked)} /> Only my watchlist ({watch.list.length})</label>
       </aside>
@@ -134,7 +136,7 @@ export default function Screener({ initial, rows, watch, onOpen }: Props) {
       <section className="scr-main" aria-labelledby="scr-h">
         <div className="scr-top">
           <h1 id="scr-h">Screener</h1>
-          <p aria-live="polite">{shown.length} of {rows.length} companies</p>
+          <p aria-live="polite">{shown.length.toLocaleString('en-US')} of {rows.length.toLocaleString('en-US')} companies</p>
         </div>
         <div className="presets" role="group" aria-label="Ready-made screens">
           {PRESETS.map(p => (

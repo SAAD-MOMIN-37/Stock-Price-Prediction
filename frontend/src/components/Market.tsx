@@ -28,9 +28,11 @@ function List({ title, rows, value, onOpen }: { title: string; rows: Row[]; valu
 interface Props { ov: Overview; rows: Row[]; watch: string[]; onOpen: (s: string) => void; onSector: (s: string) => void }
 
 export default function Market({ ov, rows, watch, onOpen, onSector }: Props) {
-  const today = rows.filter(r => r.r1d != null)
+  // Tiny companies jump the most every day, so the lists keep to companies worth over $2 billion.
+  const large = rows.some(r => r.cap) ? rows.filter(r => (r.cap ?? 0) >= 2000) : rows
+  const today = large.filter(r => r.r1d != null)
   const byMove = [...today].sort((a, b) => b.r1d! - a.r1d!)
-  const byRisk = [...rows].sort((a, b) => a.sw - b.sw)
+  const byRisk = [...large].sort((a, b) => a.sw - b.sw)
   const total = ov.advancers + ov.decliners || 1
   const mine = rows.filter(r => watch.includes(r.s))
   const big = [...ov.sectors].sort((a, b) => b.companies - a.companies)
@@ -40,7 +42,7 @@ export default function Market({ ov, rows, watch, onOpen, onSector }: Props) {
       <div className="mk-top">
         <div>
           <h2 id="mk-h">The market on {longDate(ov.date)}</h2>
-          <p className="lede">Every S&amp;P 500 company, grouped by sector. Pick a sector to screen it, or a company to chart it. <a href="#/heatmap">See every company on the heatmap</a>.</p>
+          <p className="lede">{rows.length.toLocaleString('en-US')} US-listed companies, grouped by sector. Pick a sector to screen it, or a company to chart it. <a href="#/heatmap">See them on the heatmap</a>.</p>
         </div>
         <div className="breadth" aria-label={`${ov.advancers} companies rose and ${ov.decliners} fell`}>
           <div className="breadth-bar"><span style={{ width: `${(ov.advancers / total) * 100}%` }} /></div>
@@ -61,6 +63,7 @@ export default function Market({ ov, rows, watch, onOpen, onSector }: Props) {
         ))}
       </ul>
 
+      <p className="mk-note">Companies worth over $2 billion:</p>
       <div className="mk-grid">
         <List title="Biggest rises" rows={byMove.slice(0, 5)} onOpen={onOpen} value={r => <span className="up">{pct(r.r1d, 2)}</span>} />
         <List title="Biggest falls" rows={byMove.slice(-5).reverse()} onOpen={onOpen} value={r => <span className="down">{pct(r.r1d, 2)}</span>} />

@@ -20,12 +20,13 @@ export default function Accuracy({ r }: { r: Report }) {
   const h = r.by_horizon, rule = r.simple_rule
   const rows = ['1', '5', '10', '20', '30', '60'].filter(k => h[k] && rule.by_horizon[k])
   const better = r.range_score < rule.range_score
+  const close = Math.abs(1 - r.range_score / rule.range_score) < 0.01
   const flatMiddle = Math.abs(r.model_error - r.no_change_error) < 1e-6
   return (
     <section className="acc" id="accuracy" aria-labelledby="acc-h">
       <h2 id="acc-h">How often it is right</h2>
       <p className="lede">
-        We hid the most recent months from the model, then asked it for {r.forecasts.toLocaleString('en')} forecasts across {r.companies} companies
+        We hid the most recent months from the model, then asked it for {r.forecasts.toLocaleString('en')} forecasts across {r.companies.toLocaleString('en')} companies
         made between {longDate(r.origins[0])} and {longDate(r.origins[1])}, and checked every one against what really happened.
       </p>
 
@@ -40,9 +41,9 @@ export default function Accuracy({ r }: { r: Report }) {
           <p>A typical stock’s range a week ahead, and 60 trading days ahead. It widens with time because more can happen.</p>
         </div>
         <div className="acc-item">
-          <p className="acc-big">{better ? 'A little better' : 'About the same'}</p>
+          <p className="acc-big">{better && !close ? 'A little better' : better || close ? 'About the same' : 'A little worse'}</p>
           <p>
-            Than a simple rule that sizes the range from the stock’s recent ups and downs: it held {in100(r.inside_range)} times in 100 against
+            {better && !close ? 'Than' : better || close ? 'As' : 'Than'} a simple rule that sizes the range from the stock’s recent ups and downs: it held {in100(r.inside_range)} times in 100 against
             the rule’s {in100(rule.inside_range)}, with a range {Math.abs(r.range_width / rule.range_width - 1) < .03 ? 'about as wide' : r.range_width > rule.range_width ? `${Math.round((r.range_width / rule.range_width - 1) * 100)}% wider` : `${Math.round((1 - r.range_width / rule.range_width) * 100)}% narrower`}. Counting both, its score is {Math.round(Math.abs(1 - r.range_score / rule.range_score) * 100) || 'under 1'}% {better ? 'better' : 'worse'}.
           </p>
         </div>
@@ -52,6 +53,13 @@ export default function Accuracy({ r }: { r: Report }) {
         <p className="acc-honest">
           <strong>What it cannot do:</strong> say whether a stock will go up or down. On the test months no middle line beat simply guessing
           “no change”, so the middle line is the last closing price and the model’s work goes into how wide the range should be.
+        </p>
+      )}
+
+      {!flatMiddle && r.model_error >= r.no_change_error && (
+        <p className="acc-honest">
+          <strong>What it cannot do:</strong> say whether a stock will go up or down. On the test months the middle line missed the
+          real price by {(r.model_error * 100).toFixed(1)}% on average; simply guessing “no change” missed by {(r.no_change_error * 100).toFixed(1)}%. Use the range, not the line.
         </p>
       )}
 

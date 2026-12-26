@@ -418,3 +418,19 @@ tr.chosen th, tr.chosen td { background: var(--wash-faint); font-weight: 700; }
   .seg button { flex: none; }
   .hm .seg button { padding: 6px 8px; font-size: 13px; }
 }
+
+/* Thousands of rows: the browser draws only those on screen. */
+.tickers li { content-visibility: auto; contain-intrinsic-size: auto 38px; }
+.mk-note { margin: 22px 0 -6px; font-size: 14px; color: var(--muted); }
+
+/* Drawing tools */
+.pro-stage { position: relative; }
+.draw { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1.5px solid var(--grid-major); font-size: 14px; }
+.draw-name { color: var(--muted); margin-right: 4px; }
+.draw button { border: 0; background: none; padding: 6px 10px; border-radius: 6px; font-size: 14px; color: var(--ink); white-space: nowrap; }
+.draw button:hover { background: #E2ECDE; }
+.draw button[aria-pressed='true'] { background: #7A3E9D; color: #fff; }
+.draw-end { display: inline-flex; margin-left: auto; }
+.draw-hint { flex-basis: 100%; color: var(--muted); font-size: 13.5px; padding: 0 10px 2px 0; }
+.draw-hint:empty { display: none; }
+.draw-pad { position: absolute; inset: 0; z-index: 3; cursor: crosshair; touch-action: none; }

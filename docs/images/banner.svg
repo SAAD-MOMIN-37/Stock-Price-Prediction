@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="TrendLens: likely price ranges for S&amp;P 500 stocks">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="TrendLens: likely price ranges for US stocks">
   <defs>
     <pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#CFE0CB" stroke-width="1"/></pattern>
     <pattern id="G" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#g)"/><path d="M100 0H0V100" fill="none" stroke="#A9C7A4" stroke-width="1.4"/></pattern>
@@ -16,5 +16,5 @@
   </g>
   <text x="138" y="140" font-family="Archivo, Arial Narrow, sans-serif" font-weight="800" font-size="64" fill="#17233E" letter-spacing="-1">TrendLens</text>
   <text x="62" y="200" font-family="Archivo, Arial, sans-serif" font-size="23" fill="#55627A">Charts, a screener and likely 60-day ranges</text>
-  <text x="62" y="232" font-family="Archivo, Arial, sans-serif" font-size="23" fill="#55627A">for 502 S&amp;P 500 stocks, tested on unseen months.</text>
+  <text x="62" y="232" font-family="Archivo, Arial, sans-serif" font-size="23" fill="#55627A">for 3,600+ US stocks, tested on unseen months.</text>
 </svg>

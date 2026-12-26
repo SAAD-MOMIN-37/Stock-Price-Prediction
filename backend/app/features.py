@@ -33,6 +33,33 @@ def load_closes(path: Path) -> pd.DataFrame:
     return p.pivot_table(index="date", columns="symbol", values="close").sort_index()
 
 
+MIN_DOLLAR_VOLUME = 1_000_000  # median daily traded value over the last year
+MIN_PRICE = 1.0
+
+
+def index_members(symbols: list[str], prices: Path) -> np.ndarray:
+    """True for the S&P 500 members among symbols, read from companies.csv next to the prices. Files made before the
+    all-stocks universe have no sp500 column and hold only the index, so every symbol counts."""
+    f = Path(prices).with_name("companies.csv")
+    if not f.exists():
+        return np.ones(len(symbols), dtype=bool)
+    c = pd.read_csv(f, keep_default_na=False)  # "NA" is a real ticker
+    if "sp500" not in c.columns:
+        return np.ones(len(symbols), dtype=bool)
+    sp = set(c.loc[c["sp500"].astype(bool), "symbol"])
+    return np.array([s in sp for s in symbols])
+
+
+def liquid(long: pd.DataFrame, members: set[str] | None = None) -> set[str]:
+    """Symbols that trade enough to forecast: over their last 250 sessions a median price of at least $1 and a median
+    traded value of at least $1M a day. Index members always pass. Below that, prices jump on a handful of trades and a
+    range says little."""
+    recent = long.sort_values("date").groupby("symbol").tail(250)
+    g = recent.assign(value=recent["close"] * recent["volume"]).groupby("symbol")
+    ok = (g["close"].median() >= MIN_PRICE) & (g["value"].median() >= MIN_DOLLAR_VOLUME)
+    return set(ok[ok].index) | (members or set())
+
+
 def needs_split_fix(path: Path) -> bool:
     """The old Kaggle CSV is not split-adjusted; the OpenBB/Yahoo Parquet file already is.
     Running the split detector on adjusted data could mistake a real 33% fall for a 3:2 split."""
@@ -63,8 +90,12 @@ def log_returns(closes: np.ndarray) -> np.ndarray:
     return r
 
 
-def market_returns(returns: np.ndarray) -> np.ndarray:
-    """Equal-weighted average return of every listed company, per day (shape: days)."""
+def market_returns(returns: np.ndarray, members: np.ndarray | None = None) -> np.ndarray:
+    """Equal-weighted average return per day (shape: days). members: bool per column, the companies that define "the
+    market" (the S&P 500). Without it every column counts, which is right only when the file holds the index alone:
+    thousands of tiny listings would otherwise swamp the signal."""
+    if members is not None and members.any():
+        returns = returns[:, members]
     listed = np.isfinite(returns)
     total = np.where(listed, returns, 0.0).sum(axis=1)
     count = listed.sum(axis=1)

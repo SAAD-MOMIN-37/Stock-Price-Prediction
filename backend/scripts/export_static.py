@@ -66,7 +66,7 @@ def company_caps(path: Path, names: dict[str, str]) -> dict[str, float]:
     """Market value per ticker. Yahoo gives the whole company's value for each share class, so classes share it equally."""
     if not path.exists():
         return {}
-    caps = pd.read_csv(path, keep_default_na=False).set_index("symbol")["market_cap"].astype(float).to_dict()
+    caps = pd.read_csv(path, keep_default_na=False, na_values={"market_cap": [""]}).set_index("symbol")["market_cap"].dropna().astype(float).to_dict()
     base = {s: re.sub(r"\s*\(Class \w\)", "", n) for s, n in names.items()}
     classes = pd.Series(base).value_counts()
     return {s: caps[s] / classes[base[s]] for s in names if s in caps}
@@ -84,7 +84,7 @@ def main(out: Path) -> None:
     one_day = fc.one_day()
     bt = fc.backtest
     index = []
-    caps = company_caps(settings.data_dir / "sizes.csv", {row.symbol: fc.companies[row.symbol].name for row in rows})
+    caps = company_caps(settings.data_dir / "profiles.csv", {row.symbol: fc.companies[row.symbol].name for row in rows})
     for row in rows:
         s, c, rg, st = row.symbol, fc.companies[row.symbol], ranges[row.symbol], row.stats
         k = slice(-CANDLES, None)
@@ -103,6 +103,7 @@ def main(out: Path) -> None:
             "r1d": opt(one_day.get(s)), "r1w": opt(st["r1w"]), "r1m": opt(st["r1m"]), "r3m": opt(st["r3m"]), "r1y": opt(st["r1y"]),
             "vol": opt(st["vol"]), "av": None if st["avgvol"] is None else int(st["avgvol"]), "offhi": opt(st["off_hi"]),
             "rsi": opt(st["rsi"], 1), "a50": st["above50"], "a200": st["above200"],
+            "sp": int(c.sp500),
             "cap": round(caps[s] / 1e6) if s in caps else None,  # millions of dollars
             "l30": round(row.low30, 2), "m30": round(row.mid30, 2), "h30": round(row.high30, 2),
             "sw": round(row.swing30, 4), "risk": st["risk"],
@@ -112,7 +113,7 @@ def main(out: Path) -> None:
     minutes = export_minutes(settings.data_dir / "minutes.parquet", out / "i", {row.symbol for row in rows})
     dump(out / "overview.json", fc.overview())
     rep = {k: fc.report[k] for k in ("forecasts", "companies", "origins", "model_error", "no_change_error", "inside_range", "range_width",
-                                     "range_score", "simple_rule", "by_horizon", "data_end", "architecture", "selection", "trained_on", "val_window", "test_window") if k in fc.report}
+                                     "range_score", "simple_rule", "by_horizon", "data_end", "architecture", "selection", "trained_on", "train_forecasts", "val_window", "test_window") if k in fc.report}
     rep["backtest_origin"] = bt["origin"]
     rep["backtest_dates"] = bt["dates"]
     dump(out / "report.json", rep)

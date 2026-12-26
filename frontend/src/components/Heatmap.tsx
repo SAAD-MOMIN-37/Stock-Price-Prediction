@@ -6,6 +6,7 @@ import { LiveTag, usePref } from './Workspace'
 
 type Colour = 'r1d' | 'r1w' | 'r1m' | 'r3m' | 'r1y' | 'sw'
 type Size = 'cap' | 'traded' | 'equal'
+type Universe = 'sp' | 'big'
 type Palette = 'classic' | 'safe'
 const COLOURS: { k: Colour; label: string; long: string; max: number }[] = [
   { k: 'r1d', label: '1 day', long: 'Change over one day', max: 0.03 },
@@ -61,6 +62,7 @@ export default function Heatmap({ rows, meta, onOpen, onSector, watch }: Props) 
   const [wanted, setSize] = usePref<Size>('tl.heat.size', 'cap')
   const [pal, setPal] = usePref<Palette>('tl.heat.pal', 'classic')
   const size: Size = wanted === 'cap' && !hasCap ? 'traded' : wanted
+  const [uni, setUni] = usePref<Universe>('tl.heat.uni', 'sp')
   const [sector, setSector] = useState('')
   const [mine, setMine] = useState(false)
   const [q, setQ] = useState('')
@@ -85,7 +87,15 @@ export default function Heatmap({ rows, meta, onOpen, onSector, watch }: Props) 
 
   const spec = COLOURS.find(c => c.k === by)!
   const sectors = useMemo(() => [...new Set(rows.map(r => r.sec))].sort(), [rows])
-  const shown = useMemo(() => rows.filter(r => (!sector || r.sec === sector) && (!mine || watch.has(r.s))), [rows, sector, mine, watch])
+  // The map holds the S&P 500 or the 1,000 biggest companies: thousands of tiles would be specks. A chosen sector
+  // and the watchlist look through every company, up to the same number of tiles.
+  const pool = useMemo(() => {
+    const bySize = [...rows].sort((a, b) => (b.cap ?? 0) - (a.cap ?? 0))
+    if (mine) return bySize
+    if (uni === 'sp') return bySize.filter(r => r.sp !== 0)
+    return (sector ? bySize.filter(r => r.sec === sector) : bySize).slice(0, 1000)
+  }, [rows, uni, sector, mine])
+  const shown = useMemo(() => pool.filter(r => (!sector || r.sec === sector) && (!mine || watch.has(r.s))), [pool, sector, mine, watch])
   const groups = useMemo(() => {
     const worth = (r: Row) => size === 'equal' ? 1 : Math.max(size === 'cap' ? (r.cap ?? 0) : (r.av ?? 0) * r.last / 1e6, 0.001)
     // One sector on its own is split by industry instead.
@@ -143,6 +153,10 @@ export default function Heatmap({ rows, meta, onOpen, onSector, watch }: Props) 
         <div className="toolbar" role="toolbar" aria-label="Heatmap settings">
           <div className="seg" role="group" aria-label="Colour by">
             {COLOURS.map(c => <button key={c.k} aria-pressed={by === c.k} title={c.long} onClick={() => setBy(c.k)}>{c.label}</button>)}
+          </div>
+          <div className="seg" role="group" aria-label="Which companies">
+            <button aria-pressed={uni === 'sp'} onClick={() => setUni('sp')}>S&amp;P 500</button>
+            <button aria-pressed={uni === 'big'} onClick={() => setUni('big')} title="The 1,000 most valuable US-listed companies">Top 1,000</button>
           </div>
           <label className="hm-pick"><span>Size</span>
             <select value={size} onChange={e => setSize(e.target.value as Size)}>
@@ -203,7 +217,7 @@ export default function Heatmap({ rows, meta, onOpen, onSector, watch }: Props) 
           {sector && <div className="hm-back"><button className="tb" onClick={() => setSector('')}>Show all sectors</button><button className="tb" onClick={() => onSector(sector)}>Screen {sector}</button></div>}
         </div>
       </div>
-      {date && <p className="note">Prices of {longDate(date)}. Company values from Yahoo Finance, updated once a day. A learning project, not financial advice.</p>}
+      {date && <p className="note">Prices of {longDate(date)}. Company values from Yahoo Finance, updated once a week. A learning project, not financial advice.</p>}
     </section>
   )
 }

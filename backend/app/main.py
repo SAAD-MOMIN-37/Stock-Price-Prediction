@@ -1,4 +1,4 @@
-"""TrendLens API: 60-day price ranges for S&P 500 companies."""
+"""TrendLens API: 60-day price ranges for US-listed companies."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="TrendLens API", version="4.0.0", description="Daily S&P 500 prices with a screener, indicators and 60-day price ranges.", lifespan=lifespan)
+app = FastAPI(title="TrendLens API", version="4.0.0", description="Daily US stock prices with a screener, indicators and 60-day price ranges.", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow_methods=["GET"], allow_headers=["Content-Type"])
 app.include_router(router)
 
