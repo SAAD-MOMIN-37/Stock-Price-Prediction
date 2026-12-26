@@ -49,3 +49,4 @@ AGENTS.md
 .repowise/
 .superpowers/
 .github/copilot-instructions.md
+frontend/.test/

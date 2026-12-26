@@ -59,24 +59,39 @@ Every claim about that range is tested on months the model never saw, next to a 
 | **Read a chart** | Minute candles for the last day and the last five days (1, 5, 15, 30 or 60 minutes each), and daily candles for one month to two years. Volume, volume by price, and indicators you can switch on and off: SMA 20/50/200, EMA 12/26, Bollinger Bands, RSI and MACD in their own panes. |
 | **Draw on it** | Trend lines, price levels, boxes, Fibonacci levels and a ruler that reads out the change between two points. Drawings stay on their candles when you change the range, and are saved in your browser for each company. Heikin Ashi candles too. |
 | **See a likely range** | A low, a middle and a high for each of the next 60 trading days, built to hold the real price 8 times in 10. A slider reads it out in plain words. |
-| **Check it on the past** | See the forecast a held-out copy of the model made months ago, with what the price really did drawn inside it. |
+| **Look back** | See the forecast a held-out copy of the model made months ago, with what the price really did drawn inside it. |
+| **Find levels and gaps** | Prices where the stock turned around at least twice, and prices it jumped across and has not traded back through. Found from the candles on screen, so they follow the range you pick. |
+| **Test a rule** | Four simple buy-and-sell rules on past daily prices, with costs, next to just owning the stock. Every trade is marked on the chart. |
+| **Practise with pretend money** | A $100,000 practice account at the site's real prices, with a journal of every trade. Saved in your browser; no real orders. |
+| **Set a price alert** | A note on the page when a price is reached. Checked while TrendLens is open. |
 | **Replay a day** | Hide the later candles and play the day forward one candle at a time, or drag to any moment. |
 | **See the whole market at once** | A heatmap of the S&P 500 or the 1,000 biggest companies, sized by company value or money traded and coloured by the change over a day to a year, or by the model's risk. Zoom into a sector, find a company, or switch to colours that work with red-green colour blindness. |
 | **Screen 3,600+ companies** | Filter by sector, price, recent change, RSI, the 200-day average, volume, distance from the 52-week high and the model's likely swing, for every company or only the S&P 500. Five ready-made screens. |
 | **Scan the market** | A sector map coloured by the day's move, the biggest rises and falls, and the calmest and most volatile stocks by the model. |
 | **Keep a watchlist and compare** | Star companies (saved in your browser) and put up to four on one chart, as percentage change from the same day. |
+| **Get around fast** | Ctrl+K finds any company or page. Light and dark themes, a full-screen chart, and a button that saves the chart as a picture. |
 
 ## A tour of the app
 
 ### The chart
 
 <p align="center">
-  <img src="docs/images/chart.png" alt="Nvidia's chart: one year of candles with the 50 and 200-day averages and Bollinger Bands, the 60-day range opening on the right, a horizon slider and key statistics" width="100%">
+  <img src="docs/images/chart.png" alt="Nvidia's chart: one year of candles with the 50 and 200-day averages, the 60-day range opening on the right, drawing tools on the left and a panel with every company" width="100%">
 </p>
 
 Candles come from [Lightweight Charts](https://github.com/tradingview/lightweight-charts), TradingView's open-source
-library. The blue fan on the right is the forecast. Below the chart: one-week to one-year returns, the 52-week range,
+library. The blue fan on the right is the forecast. Below the chart: a slider that reads the range out for any day, one-week to one-year returns, the 52-week range,
 volatility, RSI, average volume, the model's risk rank and the position against the 200-day average.
+
+### Levels, rules and practice
+
+<p align="center">
+  <img src="docs/images/rules.png" alt="Nvidia in the dark theme with the 20-day breakout rule tested: its buys and sells marked on the candles, and a panel comparing the rule with just owning the stock" width="100%">
+</p>
+
+A rule decides at one day's close and trades at the next day's open, and pays 0.1% each way. It is tested on about a
+year of one stock, which is far too little to prove that it works, and the panel says so. Levels and gaps describe the
+past; they have not been tested as signals.
 
 ### Minute candles
 
@@ -93,7 +108,7 @@ close, not exact: the data does not say at which price inside a minute each shar
   <img src="docs/images/heatmap.png" alt="Heatmap of the S&P 500 on 24 December 2026: tiles grouped by sector, sized by company value, green for rises and red for falls" width="100%">
 </p>
 
-### Check it on the past
+### Look back
 
 <p align="center">
   <img src="docs/images/lookback.png" alt="Look-back for AMD: the forecast made on 30 September 2026 with the real price drawn in orange inside the range on 50 of 60 days" width="100%">
@@ -250,6 +265,8 @@ python run.py
 pytest -q
 ```
 
+**Tests for the chart tools:** `npm test` in `frontend`.
+
 Tuning, retraining and deploying are covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Project structure
@@ -272,7 +289,7 @@ TrendLens/
 │   ├── tune.py              network sweep and greedy ensemble search
 │   ├── train.py             split, train, calibrate, test, export
 │   └── tuning.json          every sweep result
-├── frontend/src/            Market, Workspace (chart), Screener, ProChart, Accuracy
+├── frontend/src/            Market, Workspace (chart), Dock (side panel), Screener, ProChart, Accuracy
 └── docs/                    architecture, model card, API, development
 ```
 

@@ -11,6 +11,7 @@ python scripts/export_static.py ../frontend/public/data
 cd ../frontend
 npm ci
 npm run dev                                             # http://localhost:3004
+npm test                                                # levels, rules, practice account and alerts
 ```
 
 The site reads the JSON in `frontend/public/data`, so it needs no API. That folder is not committed: the daily workflow

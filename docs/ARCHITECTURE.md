@@ -87,10 +87,12 @@ forecasts on the site. "Check it on the past" uses the held-out copy, which neve
 | `backend/app/router.py` | `/predict`, `/backtest`, `/report`, `/screener`, `/indicators`, `/compare`, `/overview`, `/search`, `/companies`. |
 | `backend/scripts/export_static.py` | Writes `index.json` (screener), `c/<TICKER>.json` (two years of candles and the range), `i/<TICKER>.json` (one-minute bars for the last day, five-minute bars for five days), `overview.json`, `report.json`, `meta.json`. |
 | `frontend/src` | Markets page, chart workspace, heatmap, screener, accuracy and method sections. |
+| `frontend/src/lib/levels.ts`, `rules.ts`, `practice.ts`, `alerts.ts` | Levels and gaps, the rule test, the practice account and price alerts. They run in the browser on the same files as the chart. Tested by `frontend/tests/lib.test.ts`. |
+| `frontend/src/lib/theme.ts` | The light and dark themes, including the chart's colours. |
 
 ## Security
 
 The site is static and calls no outside APIs. `frontend/public/_headers` sets a strict Content Security Policy
-(`default-src 'self'`), `frame-ancestors 'none'` and `nosniff`. The watchlist, drawings and chart settings stay in the browser's
+(`default-src 'self'`), `frame-ancestors 'none'` and `nosniff`. The watchlist, drawings, practice account, alerts and chart settings stay in the browser's
 local storage. The API allows only `GET`. The Cloudflare token lives only in GitHub Actions secrets, and gitleaks runs
 before every commit and push.

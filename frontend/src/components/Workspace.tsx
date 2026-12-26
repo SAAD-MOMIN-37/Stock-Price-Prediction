@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import ProChart, { COMPARE_COLOURS, OVERLAY_COLOURS, type Kind, type Mode, type Overlay, type Study } from './ProChart'
+import { AlertsPanel, LevelsPanel, PracticePanel, RulePanel } from './Dock'
+import ProChart, { type Kind, type Mode, type Overlay, type Study } from './ProChart'
 import { loadSeries, suggest, type Meta, type Row, type Series } from '../lib/data'
 import { STEPS, clock, dayAndClock, isoDay, loadMinutes, stepName, view as minuteView, type Minutes, type Span, type Step } from '../lib/minutes'
+import { findGaps, findLevels } from '../lib/levels'
+import { testRule, type RuleKey } from '../lib/rules'
+import { INKS, compareInks, type Theme } from '../lib/theme'
+import type { useAlerts } from '../lib/alerts'
+import type { usePractice } from '../lib/practice'
 import { compact, longDate, money, nyTime, pct, pctChange, tone } from '../lib/format'
 
 const RANGES = [{ k: '1M', n: 21 }, { k: '3M', n: 63 }, { k: '6M', n: 126 }, { k: '1Y', n: 252 }, { k: '2Y', n: 504 }] as const
@@ -11,6 +17,8 @@ const OVERLAYS: { k: Overlay; label: string }[] = [
 ]
 const STUDIES: { k: Study; label: string }[] = [{ k: 'volume', label: 'Volume' }, { k: 'profile', label: 'Volume by price' }, { k: 'rsi', label: 'RSI (14)' }, { k: 'macd', label: 'MACD' }]
 const MAX = 60
+const DOCK = [['list', 'Companies'], ['levels', 'Levels'], ['rules', 'Test'], ['practice', 'Practice'], ['alerts', 'Alerts']] as const
+type Dock = typeof DOCK[number][0]
 
 export function LiveTag({ meta, date }: { meta: Meta | null; date: string }) {
   const live = meta?.intraday && meta.data_end === date && meta.fetched_at
@@ -27,10 +35,15 @@ export function usePref<T>(key: string, init: T) {
 
 interface Props {
   meta: Meta | null; rows: Row[]; symbol: string; onOpen: (s: string) => void
+  theme: Theme; alerts: ReturnType<typeof useAlerts>; practice: ReturnType<typeof usePractice>
   watch: { has: (s: string) => boolean; toggle: (s: string) => void; list: string[] }
 }
 
-export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) {
+export default function Workspace({ meta, rows, symbol, onOpen, watch, theme, alerts, practice }: Props) {
+  const compareColours = compareInks(INKS[theme])
+  const [dock, setDock] = usePref<Dock>('tl.dock', 'list')
+  const [show, setShow] = usePref('tl.zones', { levels: false, gaps: false })
+  const [rule, setRule] = useState<RuleKey | null>(null)
   const [s, setS] = useState<Series | null>(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<'all' | 'watch'>('all')
@@ -52,9 +65,10 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
   const list = useRef<HTMLUListElement>(null)
 
   useEffect(() => {
-    setS(null); setError('')
+    setS(cur => cur?.s === symbol ? cur : null); setError('')
     loadSeries(symbol).then(setS).catch(() => setError(`There is no data for ${symbol}. Pick a company from the list.`))
-  }, [symbol])
+  }, [symbol, meta?.built])
+  useEffect(() => { setMins(null) }, [meta?.built])
   useEffect(() => {
     if (mode !== 'minutes' || mins?.s === symbol) return
     let live = true
@@ -78,7 +92,7 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
     if (!ul || !el) return
     const top = el.offsetTop - ul.offsetTop
     if (top < ul.scrollTop || top + el.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = top - ul.clientHeight / 2
-  }, [symbol, rows.length, tab])
+  }, [symbol, rows.length, tab, dock])
 
   const row = rows.find(r => r.s === symbol)
   const shown = useMemo(() => {
@@ -128,6 +142,16 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
   }, [intraday, at])
   const noMinutes = mode === 'minutes' && mins?.s === symbol && !mins.m?.five.t.length
 
+  // Levels and gaps come from the candles on screen, or from the ones already shown during a replay.
+  const zones = useMemo(() => {
+    if (!s || mode === 'compare' || (dock !== 'levels' && !show.levels && !show.gaps)) return { levels: [], gaps: [] }
+    const b = cut?.bars ?? intraday?.bars ?? s, n = Math.min(cut ? at! : intraday?.show ?? bars, b.c.length), k = b.c.length - n
+    const x = { t: b.t.slice(k), o: b.o.slice(k), h: b.h.slice(k), l: b.l.slice(k), c: b.c.slice(k) }
+    return { levels: findLevels(x, n < 90 ? 3 : 5), gaps: findGaps(x) }
+  }, [s, mode, dock, show, cut, intraday, at, bars])
+  const none = useMemo(() => [], [])
+  const result = useMemo(() => rule && s ? testRule(rule, s) : null, [rule, s])
+  const trades = useMemo(() => dock === 'rules' && result ? result.trades : [], [dock, result])
   const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter(y => y !== x) : [...xs, x])
   const addCompare = (v: string) => {
     const sym = v.trim().toUpperCase().split(/\s/)[0]
@@ -139,30 +163,6 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
 
   return (
     <div className="ws">
-      <aside className="rail" aria-label="Companies">
-        <div className="rail-tabs" role="tablist" aria-label="List">
-          <button role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>All {rows.length.toLocaleString('en-US')}</button>
-          <button role="tab" aria-selected={tab === 'watch'} onClick={() => setTab('watch')}>Watchlist {watch.list.length}</button>
-        </div>
-        <label className="search">
-          <span className="sr">Find a company</span>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a company or ticker" autoComplete="off" />
-        </label>
-        <ul className="tickers" ref={list}>
-          {shown.map(r => (
-            <li key={r.s}>
-              <button aria-current={r.s === symbol} onClick={() => onOpen(r.s)}>
-                <span className="tk">{r.s}</span>
-                <span className="nm">{r.n}</span>
-                <span className={`mv ${tone(r.r1d)}`}>{pct(r.r1d, 2)}</span>
-              </button>
-            </li>
-          ))}
-          {tab === 'watch' && watch.list.length === 0 && <li className="empty">Star a company to keep it here. The list is saved in this browser.</li>}
-          {tab === 'all' && rows.length > 0 && shown.length === 0 && <li className="empty">No company or ticker matches “{q}”.</li>}
-        </ul>
-      </aside>
-
       <main className="sheet" id="main">
         {error && <p className="error" role="alert">{error}</p>}
         {!s || !view ? (!error && <p className="wait">Loading {symbol}…</p>) : (
@@ -206,7 +206,7 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
                     <p>On the price</p>
                     {OVERLAYS.map(o => (
                       <label key={o.k}><input type="checkbox" checked={overlays.includes(o.k)} onChange={() => setOverlays(toggle(overlays, o.k))} />
-                        <i style={{ background: OVERLAY_COLOURS[o.k] }} />{mode === 'minutes' ? o.label.replace('-day', '-candle') : o.label}</label>
+                        <i style={{ background: INKS[theme][o.k] }} />{mode === 'minutes' ? o.label.replace('-day', '-candle') : o.label}</label>
                     ))}
                     <p>Volume and momentum</p>
                     {STUDIES.map(o => (
@@ -217,20 +217,20 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
               </div>
               <div className="seg modes" role="tablist" aria-label="What to show">
                 <button role="tab" aria-selected={mode === 'ahead'} onClick={() => setMode('ahead')}>Forecast</button>
-                <button role="tab" aria-selected={mode === 'back'} onClick={() => setMode('back')} disabled={!back}>Check it on the past</button>
-                <button role="tab" aria-selected={mode === 'compare'} onClick={() => setMode('compare')} disabled={!cmpSyms.length}>Compare</button>
+                <button role="tab" aria-selected={mode === 'back'} onClick={() => setMode('back')} disabled={!back}>Look back</button>
+                {cmpSyms.length > 0 && <button role="tab" aria-selected={mode === 'compare'} onClick={() => setMode('compare')}>Compare</button>}
               </div>
               <form className="cmp-add" onSubmit={e => { e.preventDefault(); addCompare(add) }}>
                 <label className="sr" htmlFor="cmp">Compare with</label>
-                <input id="cmp" list="cmp-list" value={add} onChange={e => setAdd(e.target.value)} placeholder={cmpSyms.length >= 3 ? 'Up to 3 to compare' : '+ Compare with…'} disabled={cmpSyms.length >= 3} autoComplete="off" />
+                <input id="cmp" list="cmp-list" value={add} onChange={e => setAdd(e.target.value)} placeholder={cmpSyms.length >= 3 ? 'Up to 3 to compare' : '+ Compare'} disabled={cmpSyms.length >= 3} autoComplete="off" />
                 <datalist id="cmp-list">{options.map(r => <option key={r.s} value={r.s}>{r.n}</option>)}</datalist>
               </form>
             </div>
             {cmpSyms.length > 0 && (
               <ul className="cmp-chips" aria-label="Compared companies">
-                <li style={{ ['--c' as string]: COMPARE_COLOURS[0] }}>{s.s}</li>
+                <li style={{ ['--c' as string]: compareColours[0] }}>{s.s}</li>
                 {cmpSyms.map((c, k) => (
-                  <li key={c} style={{ ['--c' as string]: COMPARE_COLOURS[k + 1] }}>
+                  <li key={c} style={{ ['--c' as string]: compareColours[k + 1] }}>
                     {c}<button aria-label={`Stop comparing ${c}`} onClick={() => { const n = cmpSyms.filter(x => x !== c); setCmpSyms(n); if (!n.length) setMode('ahead') }}>×</button>
                   </li>
                 ))}
@@ -238,7 +238,7 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
             )}
 
             {noMinutes && <p className="wait">There are no minute prices for {s.s} right now, so this is the daily chart. They return with the next price update.</p>}
-            <ProChart s={s} minutes={cut?.bars ?? intraday?.bars} future={cut?.future} prevClose={span === '1D' ? intraday?.prev : null} bars={cut ? at! : intraday?.show ?? bars} type={type} overlays={overlays} studies={studies} mode={mode} horizon={horizon} others={mode === 'compare' ? others : []}
+            <ProChart s={s} minutes={cut?.bars ?? intraday?.bars} future={cut?.future} prevClose={span === '1D' ? intraday?.prev : null} bars={cut ? at! : intraday?.show ?? bars} type={type} overlays={overlays} studies={studies} mode={mode} horizon={horizon} others={mode === 'compare' ? others : none} theme={theme} levels={show.levels ? zones.levels : none} gaps={show.gaps ? zones.gaps : none} trades={trades}
               label={mode === 'compare' ? `Percent change of ${[s.s, ...cmpSyms].join(', ')}` : mode === 'minutes' && intraday ? `${s.n}, ${stepName(steps[span])} candles` : `${s.n} daily prices`} />
 
             {intraday && (
@@ -302,10 +302,46 @@ export default function Workspace({ meta, rows, symbol, onOpen, watch }: Props) 
                 <div><dt>200-day average</dt><dd>{row.a200 ? 'Price above' : 'Price below'}</dd></div>
               </dl>
             )}
-            <p className="note">{!row || row.sp ? 'Prices refresh after every close; S&amp;P 500 prices also refresh every 30 minutes while the US market is open, about 15 minutes delayed.' : 'Prices refresh after every US market close.'} Ranges come from a model checked on months it never saw. A learning project, not financial advice.</p>
+            <p className="note">{!row || row.sp ? 'Prices refresh after every close; S&P 500 prices also refresh every 30 minutes while the US market is open, about 15 minutes delayed.' : 'Prices refresh after every US market close.'} Ranges come from a model checked on months it never saw. A learning project, not financial advice.</p>
           </>
         )}
       </main>
+      <aside className="dock" aria-label="Tools">
+        <div className="dock-tabs" role="tablist" aria-label="Tools">
+          {DOCK.map(([k, name]) => <button key={k} role="tab" id={`dk-${k}`} aria-controls="dk-body" aria-selected={dock === k} onClick={() => { setDock(k); if (k === 'rules' && mode !== 'ahead') setMode('ahead') }}>{name}</button>)}
+        </div>
+        <div className={`dock-body${dock === 'list' ? ' list' : ''}`} role="tabpanel" id="dk-body" aria-labelledby={`dk-${dock}`}>
+          {dock === 'list' && <>
+          <div className="rail-tabs" role="tablist" aria-label="List">
+            <button role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>All {rows.length.toLocaleString('en-US')}</button>
+            <button role="tab" aria-selected={tab === 'watch'} onClick={() => setTab('watch')}>Watchlist {watch.list.length}</button>
+          </div>
+          <label className="search">
+            <span className="sr">Find a company</span>
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a company or ticker" autoComplete="off" />
+          </label>
+          <ul className="tickers" ref={list}>
+            {shown.map(r => (
+              <li key={r.s}>
+                <button aria-current={r.s === symbol} onClick={() => onOpen(r.s)}>
+                  <span className="tk">{r.s}</span>
+                  <span className="nm">{r.n}</span>
+                  <span className={`mv ${tone(r.r1d)}`}>{pct(r.r1d, 2)}</span>
+                </button>
+              </li>
+            ))}
+            {tab === 'watch' && watch.list.length === 0 && <li className="empty">Star a company to keep it here. The list is saved in this browser.</li>}
+            {tab === 'all' && rows.length > 0 && shown.length === 0 && <li className="empty">No company or ticker matches “{q}”.</li>}
+          </ul>
+          </>}
+          {dock !== 'list' && s && view && <>
+            {dock === 'levels' && <LevelsPanel last={cut?.last ?? view.last} levels={zones.levels} gaps={zones.gaps} show={show} onShow={setShow} off={mode === 'compare'} />}
+            {dock === 'rules' && <RulePanel s={s} rule={rule} onRule={setRule} result={result} />}
+            {dock === 'practice' && <PracticePanel key={s.s} s={s.s} last={view.last} date={view.date} rows={rows} account={practice.account} onAccount={practice.set} onOpen={onOpen} />}
+            {dock === 'alerts' && <AlertsPanel key={s.s} s={s.s} last={view.last} list={alerts.list} onAdd={alerts.add} onRemove={alerts.remove} onOpen={onOpen} />}
+          </>}
+        </div>
+      </aside>
     </div>
   )
 }

@@ -53,6 +53,17 @@ export const loadReport = () => getJson<Report>('/data/report.json')
 export const loadOverview = () => getJson<Overview>('/data/overview.json')
 export const loadMeta = () => getJson<Meta>('/data/meta.json')
 
+/** Asks the site whether it has been rebuilt since these prices were loaded. When it has, everything loaded so far is
+ *  forgotten, so the next load gets the new files. */
+export async function newer(than: Meta): Promise<boolean> {
+  const r = await fetch('/data/meta.json', { cache: 'no-store' })
+  if (!r.ok) return false
+  const m = await r.json() as Meta
+  if (m.built === than.built && m.fetched_at === than.fetched_at) return false
+  cache.clear()
+  return true
+}
+
 /** Weekdays after the last close. Exchange holidays are not modelled. */
 export function tradingDaysAfter(last: string, count: number) {
   const out: string[] = []

@@ -107,7 +107,7 @@ jobs:
       - name: Build the site
         if: steps.gate.outputs.run == 'yes'
         working-directory: frontend
-        run: npm ci && npm run build
+        run: npm ci && npm test && npm run build
 
       - name: Deploy to Cloudflare Pages
         if: steps.gate.outputs.run == 'yes' && (github.ref == 'refs/heads/main' || github.event_name != 'push')

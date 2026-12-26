@@ -1,35 +1,46 @@
-import type { Series } from '../lib/data'
+import { useEffect, useState } from 'react'
+import { loadSeries, type Series } from '../lib/data'
+import { href } from '../lib/route'
 import { money } from '../lib/format'
 
-// The product in one picture: the last 90 closes in ink, then the 60-day range opening up like a fan.
-export default function HeroFan({ s }: { s: Series }) {
-  const W = 520, H = 300, P = 14, PY = 30
-  const hist = s.c.slice(-90)
-  const n = hist.length + s.mid.length
-  const vals = [...hist, ...s.low, ...s.high]
-  const lo = Math.min(...vals), hi = Math.max(...vals)
-  const x = (i: number) => P + (i / (n - 1)) * (W - 2 * P)
-  const y = (v: number) => PY + (1 - (v - lo) / (hi - lo)) * (H - 2 * PY)
-  const k = hist.length - 1
+const PICKS = ['MSFT', 'NVDA', 'KO', 'TSLA', 'JPM']
+
+/** The product in one picture, to try with your own hands: the last 90 closes in ink, then the likely range opening
+ *  like a fan. The slider moves a gauge along the days ahead. */
+export default function HeroFan() {
+  const [sym, setSym] = useState(PICKS[0])
+  const [s, setS] = useState<Series | null>(null)
+  const [day, setDay] = useState(30)
+  useEffect(() => { let on = true; loadSeries(sym).then(x => on && setS(x)).catch(() => {}); return () => { on = false } }, [sym])
+  const W = 720, H = 400, P = 16, PY = 40
+  if (!s) return <div className="fan fan-wait" aria-hidden="true" />
+  const hist = s.c.slice(-90), k = hist.length - 1, n = hist.length + s.mid.length, last = hist[k]
+  const vals = [...hist, ...s.low, ...s.high], lo = Math.min(...vals), hi = Math.max(...vals)
+  const x = (i: number) => P + (i / (n - 1)) * (W - 2 * P), y = (v: number) => PY + (1 - (v - lo) / (hi - lo)) * (H - 2 * PY)
   const ink = hist.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')
-  const top = s.high.map((v, i) => `L${x(k + 1 + i).toFixed(1)} ${y(v).toFixed(1)}`).join('')
-  const bottom = s.low.map((v, i) => `L${x(k + 1 + i).toFixed(1)} ${y(v).toFixed(1)}`).reverse().join('')
-  const last = hist[k]
+  const shape = (m: number) => `M${x(k)} ${y(last)}${s.high.slice(0, m).map((v, i) => `L${x(k + 1 + i).toFixed(1)} ${y(v).toFixed(1)}`).join('')}${s.low.slice(0, m).map((v, i) => `L${x(k + 1 + i).toFixed(1)} ${y(v).toFixed(1)}`).reverse().join('')}Z`
+  const gx = x(k + day), top = y(s.high[day - 1]), bottom = y(s.low[day - 1])
+  const flip = gx > W - 110
   return (
-    <figure className="hero-fan">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${s.n}: last close ${money(last)}, likely ${money(s.low[59])} to ${money(s.high[59])} after 60 trading days`}>
-        <path d={`M${x(k)} ${y(last)}${top}${bottom}Z`} className="band" />
-        {[0.25, 0.5, 0.75].map(f => {
-          const i = Math.round(f * 59)
-          return <line key={f} x1={x(k + 1 + i)} x2={x(k + 1 + i)} y1={y(s.high[i])} y2={y(s.low[i])} className="fan-rib" />
-        })}
-        <line x1={x(k)} x2={x(n - 1)} y1={y(last)} y2={y(last)} className="pencil" />
+    <figure className="fan">
+      <div className="fan-pick" role="group" aria-label="Company">
+        {PICKS.map(p => <button key={p} aria-pressed={p === sym} onClick={() => setSym(p)}>{p}</button>)}
+        <a href={href({ page: 'chart', symbol: sym })}>Open the {sym} chart</a>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${s.n}: last close ${money(last)}, likely ${money(s.low[day - 1])} to ${money(s.high[day - 1])} after ${day} trading days`}>
+        <path d={shape(60)} className="band faint" />
+        <path d={shape(day)} className="band" />
+        <line x1={P} x2={W - P} y1={y(last)} y2={y(last)} className="fan-base" />
         <path d={ink} className="ink" />
+        <line x1={gx} x2={gx} y1={top} y2={bottom} className="fan-gauge" />
+        <path d={`M${gx - 7} ${top}h14M${gx - 7} ${bottom}h14`} className="fan-gauge" />
+        <text x={flip ? gx - 12 : gx + 12} y={top - 8} textAnchor={flip ? 'end' : 'start'} className="end-label">{money(s.high[day - 1])}</text>
+        <text x={flip ? gx - 12 : gx + 12} y={bottom + 20} textAnchor={flip ? 'end' : 'start'} className="end-label">{money(s.low[day - 1])}</text>
         <circle cx={x(k)} cy={y(last)} r={4.5} className="mark-ink" />
-        <text x={x(n - 1)} y={y(s.high[59]) - 8} textAnchor="end" className="end-label">{money(s.high[59])}</text>
-        <text x={x(n - 1)} y={y(s.low[59]) + 18} textAnchor="end" className="end-label">{money(s.low[59])}</text>
       </svg>
-      <figcaption>{s.n}, from its last close of {money(last)} to 60 trading days ahead.</figcaption>
+      <label className="fan-slide"><span>{day} trading {day === 1 ? 'day' : 'days'} ahead</span>
+        <input type="range" min={1} max={60} value={day} onChange={e => setDay(+e.target.value)} /></label>
+      <figcaption>{s.n} closed at {money(last)}. After {day} trading {day === 1 ? 'day' : 'days'} it will most likely be between <b>{money(s.low[day - 1])}</b> and <b>{money(s.high[day - 1])}</b>.</figcaption>
     </figure>
   )
 }

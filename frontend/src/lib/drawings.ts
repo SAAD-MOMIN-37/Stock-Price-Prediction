@@ -1,6 +1,7 @@
 /** Lines and shapes the reader draws on a chart. Points are kept as a time and a price, never as pixels, so a drawing
  *  stays on the same candles when the range, the zoom or the screen changes. */
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, SeriesAttachedParameter, Time } from 'lightweight-charts'
+import type { Inks } from './theme'
 
 export type Tool = 'trend' | 'level' | 'box' | 'fib' | 'measure'
 export interface Point { t: string | number; p: number }
@@ -72,14 +73,12 @@ export function hit(st: Stage, xs: Drawing[], x: number, y: number, reach = 8): 
   })
 }
 
-const LINE = '#7A3E9D', CHOSEN = '#C2410C'
-const SHADE = 'rgba(122,62,157,.10)', RISE = 'rgba(28,117,70,.14)', FALL = 'rgba(176,42,34,.14)'
 interface Target { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }
 
 /** Paints the drawings above the candles. */
 export class DrawingLayer implements ISeriesPrimitive<Time> {
   private update: (() => void) | null = null
-  constructor(private stage: () => Stage | null, private items: () => { list: Drawing[]; chosen: number | null }) {}
+  constructor(private stage: () => Stage | null, private items: () => { list: Drawing[]; chosen: number | null; C: Inks }) {}
   attached(p: SeriesAttachedParameter<Time>) { this.update = p.requestUpdate }
   detached() { this.update = null }
   redraw() { this.update?.() }
@@ -89,12 +88,13 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   private paint(ctx: CanvasRenderingContext2D, width: number) {
-    const st = this.stage(), { list, chosen } = this.items()
+    const st = this.stage(), { list, chosen, C } = this.items()
+    const LINE = C.draw, CHOSEN = C.actual, SHADE = C.drawFill, RISE = C.upZone, FALL = C.downZone
     if (!st) return
     ctx.font = "600 12px 'Archivo Variable', system-ui, sans-serif"
     const text = (s: string, x: number, y: number, colour: string) => {
       const w = ctx.measureText(s).width, left = Math.min(Math.max(x, 4), width - w - 8)
-      ctx.fillStyle = 'rgba(248,251,246,.9)'; ctx.fillRect(left - 3, y - 12, w + 6, 16)
+      ctx.fillStyle = C.tag; ctx.fillRect(left - 3, y - 12, w + 6, 16)
       ctx.fillStyle = colour; ctx.fillText(s, left, y)
     }
     const rule = (x1: number, y1: number, x2: number, y2: number) => { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke() }
@@ -125,11 +125,11 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       } else {
         const up = d.b.p >= d.a.p, bars = Math.abs(indexOf(st.times, d.b.t) - indexOf(st.times, d.a.t))
         ctx.fillStyle = up ? RISE : FALL; ctx.fillRect(x, y, w, h)
-        ctx.strokeStyle = d.id === chosen ? CHOSEN : up ? '#1C7546' : '#B02A22'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h)
+        ctx.strokeStyle = d.id === chosen ? CHOSEN : up ? C.up : C.down; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h)
         const gap = d.b.p - d.a.p, sign = up ? '+' : '−'
-        text(`${sign}${Math.abs((d.b.p / d.a.p - 1) * 100).toFixed(2)}%  ${sign}$${Math.abs(gap).toFixed(2)}  ${bars} candle${bars === 1 ? '' : 's'}`, x + 4, up ? Math.max(y - 6, 14) : y + h + 16, up ? '#1C7546' : '#B02A22')
+        text(`${sign}${Math.abs((d.b.p / d.a.p - 1) * 100).toFixed(2)}%  ${sign}$${Math.abs(gap).toFixed(2)}  ${bars} candle${bars === 1 ? '' : 's'}`, x + 4, up ? Math.max(y - 6, 14) : y + h + 16, up ? C.up : C.down)
       }
-      if (d.id === chosen && d.k !== 'level') for (const [px, py] of [a, b]) { ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 7); ctx.fillStyle = '#F8FBF6'; ctx.fill(); ctx.stroke() }
+      if (d.id === chosen && d.k !== 'level') for (const [px, py] of [a, b]) { ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 7); ctx.fillStyle = C.tagInk; ctx.fill(); ctx.stroke() }
     }
   }
 }

@@ -3,10 +3,14 @@ import Accuracy from './components/Accuracy'
 import Heatmap from './components/Heatmap'
 import HeroFan from './components/HeroFan'
 import Market from './components/Market'
+import Palette, { type Action } from './components/Palette'
 import Screener, { type Filters } from './components/Screener'
 import Workspace from './components/Workspace'
-import { loadMeta, loadOverview, loadReport, loadRows, loadSeries, suggest, type Meta, type Overview, type Report, type Row, type Series } from './lib/data'
-import { longDate, nyTime } from './lib/format'
+import { loadMeta, loadOverview, loadReport, loadRows, newer, type Meta, type Overview, type Report, type Row } from './lib/data'
+import { useAlerts } from './lib/alerts'
+import { longDate, money, nyTime } from './lib/format'
+import { usePractice } from './lib/practice'
+import { useTheme } from './lib/theme'
 import { href, useRoute } from './lib/route'
 import { useWatchlist } from './lib/watchlist'
 
@@ -38,19 +42,31 @@ export default function App() {
   const [ov, setOv] = useState<Overview | null>(null)
   const [report, setReport] = useState<Report | null>(null)
   const [meta, setMeta] = useState<Meta | null>(null)
-  const [hero, setHero] = useState<Series | null>(null)
+  const { theme, flip } = useTheme()
+  const alerts = useAlerts(rows), practice = usePractice()
+  const [find, setFind] = useState(false)
   const [error, setError] = useState('')
   const [lastSym, setLastSym] = useState(() => localStorage.getItem('tl.last') ?? 'MSFT')
   const [seed, setSeed] = useState<{ n: number; f: Partial<Filters> }>({ n: 0, f: {} })
-  const [jump, setJump] = useState('')
   const [scrolled, setScrolled] = useState(false)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     loadRows().then(setRows).catch(() => setError('The market data did not load. Refresh the page to try again.'))
     loadOverview().then(setOv).catch(() => {})
     loadReport().then(setReport).catch(() => {})
     loadMeta().then(setMeta).catch(() => {})
-    loadSeries('MSFT').then(setHero).catch(() => {})
+  }, [])
+  useEffect(load, [load])
+  // The site is rebuilt during the day. An open page looks for new prices every five minutes.
+  useEffect(() => {
+    if (!meta) return
+    const id = setInterval(() => { if (!document.hidden) newer(meta).then(yes => yes && load()).catch(() => {}) }, 300_000)
+    return () => clearInterval(id)
+  }, [meta, load])
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind(f => !f) } }
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
   }, [])
   useEffect(() => {
     if (route.page === 'chart') { setLastSym(route.symbol); localStorage.setItem('tl.last', route.symbol) }
@@ -71,14 +87,13 @@ export default function App() {
     if (el) el.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' })
     else { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView(), 50) }
   }
-  const onJump = (e: React.FormEvent) => {
-    e.preventDefault()
-    const v = jump.trim().toUpperCase().split(/\s/)[0]
-    const hit = jump.trim() ? rows.find(r => r.s === v) ?? suggest(rows, jump)[0] : undefined
-    if (hit) { open(hit.s); setJump('') }
-  }
-
-  const options = useMemo(() => suggest(rows, jump), [rows, jump])
+  const actions = useMemo<Action[]>(() => [
+    { label: 'Markets', hint: 'Sectors, biggest moves and accuracy', run: () => { location.hash = '#/' } },
+    { label: 'Heatmap', hint: 'Every big company at once', run: () => { location.hash = '#/heatmap' } },
+    { label: 'Screener', hint: 'Filter stocks by price, trend and risk', run: () => { location.hash = '#/screener' } },
+    { label: theme === 'paper' ? 'Dark theme' : 'Light theme', hint: 'Change the colours', run: flip },
+  ], [theme, flip])
+  const rang = alerts.list.filter(a => a.hit && !a.seen)
   const sel = report?.selection
   return (
     <div className="app">
@@ -93,17 +108,26 @@ export default function App() {
             <a href="#/screener" aria-current={route.page === 'screener' ? 'page' : undefined}>Screener</a>
             <a href="#accuracy" onClick={go('accuracy')}>Accuracy</a>
           </nav>
-          <form className="jump" onSubmit={onJump} role="search">
-            <label className="sr" htmlFor="jump">Open a chart</label>
-            <input id="jump" list="jump-list" value={jump} onChange={e => setJump(e.target.value)} placeholder="Ticker or company" autoComplete="off" />
-            <datalist id="jump-list">{options.map(r => <option key={r.s} value={r.s}>{r.n}</option>)}</datalist>
-          </form>
+          <button className="find" onClick={() => setFind(true)} aria-keyshortcuts="Control+K">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="M12.700 12.700 17 17" /></svg>
+            <span>Search</span><kbd>Ctrl K</kbd>
+          </button>
+          <button className="flip" onClick={flip} aria-label={theme === 'paper' ? 'Switch to the dark theme' : 'Switch to the light theme'}>
+            <svg viewBox="0 0 20 20" aria-hidden="true">{theme === 'paper' ? <path d="M16.500 12A7 7 0 0 1 8 3.500 7 7 0 1 0 16.500 12z" /> : <><circle cx="10" cy="10" r="3.500" /><path d="M10 1.500v2.500M10 16v2.500M1.500 10H4M16 10h2.500M4 4l1.700 1.700M14.300 14.300 16 16M16 4l-1.700 1.700M5.700 14.300 4 16" /></>}</svg>
+          </button>
           <a className="gh" href={REPO} target="_blank" rel="noreferrer">GitHub<span className="sr"> (opens in a new tab)</span></a>
         </div>
       </header>
+      {find && <Palette rows={rows} actions={actions} onOpen={open} onClose={() => setFind(false)} />}
+      <div className="rang" role="status">
+        {rang.slice(0, 3).map(a => (
+          <p key={a.id}><b>{a.s}</b> reached {money(a.p)}. It was {money(a.hit!.p)} at the last update.
+            <button onClick={() => { alerts.see(a.id); open(a.s) }}>Open chart</button><button aria-label={`Dismiss the ${a.s} alert`} onClick={() => alerts.see(a.id)}>×</button></p>
+        ))}
+      </div>
       {error && <p className="error top-err" role="alert">{error}</p>}
 
-      {route.page === 'chart' && <Workspace meta={meta} rows={rows} symbol={route.symbol} onOpen={open} watch={watch} />}
+      {route.page === 'chart' && <Workspace meta={meta} rows={rows} symbol={route.symbol} onOpen={open} watch={watch} theme={theme} alerts={alerts} practice={practice} />}
       {route.page === 'screener' && (
         <main id="main">{rows.length ? <Screener key={seed.n} initial={seed.f} rows={rows} watch={watch} onOpen={open} /> : <p className="wait pad">Loading the screener…</p>}</main>
       )}
@@ -114,19 +138,15 @@ export default function App() {
         <main id="main">
           <section className="hero" aria-labelledby="hero-h">
             <div className="hero-text">
-              <h1 id="hero-h">Charts, a screener and an honest 60&#8209;day range for thousands of US stocks.</h1>
-              <p>
-                Daily and minute candles with the indicators traders use, a heatmap of the whole market, filters across {rows.length ? rows.length.toLocaleString('en-US') : 'thousands of'} companies, and a model that draws where each price will
-                most likely be, checked on months it never saw.{meta && (meta.intraday && meta.fetched_at
-                  ? <> Live during US trading hours, about 15 minutes delayed; last updated {nyTime(meta.fetched_at)} New York time.</>
-                  : <> Prices to the close on {longDate(meta.data_end)}; refreshed after every close, and every 30 minutes in trading hours for the S&amp;P 500.</>)}
-              </p>
+              <h1 id="hero-h">See how far a stock could move.</h1>
+              <p>Free charts for {rows.length ? rows.length.toLocaleString('en-US') : 'thousands of'} US companies, with a likely price range for the next 60 trading days. We checked that range on months the model never saw, and we show you how it did.</p>
               <div className="hero-cta">
                 <a className="btn" href={href({ page: 'chart', symbol: lastSym })}>Open the chart</a>
-                <a className="btn ghost" href="#/screener">Screen stocks</a>
+                <a className="btn ghost" href="#accuracy" onClick={go('accuracy')}>See how often it is right</a>
               </div>
+              {meta && <p className="hero-when">{meta.intraday && meta.fetched_at ? <>Prices about 15 minutes delayed, last updated {nyTime(meta.fetched_at)} New York time.</> : <>Prices to the close on {longDate(meta.data_end)}.</>}</p>}
             </div>
-            {hero && <HeroFan s={hero} />}
+            <HeroFan />
           </section>
 
           {ov && rows.length > 0 && <Market ov={ov} rows={rows} watch={watch.list} onOpen={open} onSector={s => screen({ sectors: [s] })} />}
@@ -134,7 +154,7 @@ export default function App() {
 
           <section className="method" id="method" aria-labelledby="m-h">
             <h2 id="m-h">How it works</h2>
-            <p className="lede">Prices arrive every evening, a group of neural networks reads them, and the site is rebuilt. No server, no account, no tracking.</p>
+            <p className="lede">New prices arrive, a group of neural networks reads them, and the site is rebuilt. No server, no account, no tracking.</p>
             <ol className="steps">
               <li>
                 <h3>Prices all day, history from 2010</h3>
